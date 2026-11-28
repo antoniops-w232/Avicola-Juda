@@ -15,13 +15,16 @@ const libraries={zip:asset('xlsx','js',await read('vendor/zip.js'),js),pdf:asset
 libraries.legacy=asset('legacy-excel','js',await read('vendor/legacy-xls.js')+'\n'+await read('app/legacy-reader.js'),js);
 const reportStyle=asset('reportes','css',await read('app/reports.css'),'text/css; charset=utf-8');
 const reportScript=asset('reportes','js',await read('app/reports.js'),js);
+const authConfig='window.JUDA_AUTH_CONFIG='+JSON.stringify({url:'https://givjzxubhrijjijlurnn.supabase.co',key:'sb_publishable_BI2AxCmaMP9t5lX0_VtSsQ_wL9G43t3',turnstileSiteKey:'PENDIENTE'})+';';
+const auth=asset('auth','js',authConfig+'\n'+await read('app/auth.js'),js);
+const accessScript=asset('acceso','js',await read('app/access.js'),js);
 assets['/reportes']={body:(await read('app/reports.html')).replace('__CSS__',reportStyle).replace('__JS__',reportScript),type:'text/html; charset=utf-8'};
 const modules=['data','payment-import','changes','ui','accounts','validate','bill-pdf','whatsapp','actions','cloud'];
 const script='const libraryFiles='+JSON.stringify(libraries)+';\n'+(await Promise.all(modules.map(m=>read('app/'+m+'.js')))).join('\n');
 const css=asset('gestion','css',(await Promise.all(['style','accounts','gestion'].map(m=>read('app/'+m+'.css')))).join('\n'),'text/css; charset=utf-8');
 const app=asset('gestion','js',script,js);
-assets['/']={body:(await read('app/shell.html')).replace('__CSS__',css).replace('__JS__',app),type:'text/html; charset=utf-8'};
-assets['/acceso']={body:await read('app/access.html'),type:'text/html; charset=utf-8'};
+assets['/']={body:(await read('app/shell.html')).replace('__CSS__',css).replace('__AUTH__',auth).replace('__JS__',app),type:'text/html; charset=utf-8'};
+assets['/acceso']={body:(await read('app/access.html')).replace('__AUTH__',auth).replace('__ACCESS_JS__',accessScript),type:'text/html; charset=utf-8'};
 const dates='const dayPlus=(d,n)=>new Date(Date.parse(d+"T12:00:00Z")+n*86400000).toISOString().slice(0,10);';
 const worker=['const assets='+JSON.stringify(assets)+';',dates,await read('app/data.js'),await read('app/changes.js'),await read('app/validate.js'),await read('worker/index.js'),await read('worker/backup.js')].join('\n');
 await Promise.all(['dist/server','dist/.openai'].map(f=>mkdir(path.join(root,f),{recursive:true})));
