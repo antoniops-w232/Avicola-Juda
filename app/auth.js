@@ -36,18 +36,15 @@
     try{return await request(authUrl('/user'),{headers:{Authorization:'Bearer '+token}});}
     catch(err){if(err.status===401){await refresh();return await request(authUrl('/user'),{headers:{Authorization:'Bearer '+session.access_token}});}throw err;}
   }
-  async function signUp(email,password,captchaToken){
-    if(!captchaToken)throw Error('Completa la verificación anti-bot.');
-    return request(authUrl('/signup?redirect_to='+encodeURIComponent(location.origin+'/acceso')),{method:'POST',body:JSON.stringify({email,password,gotrue_meta_security:{captcha_token:captchaToken}})});
+  async function signUp(email,password){
+    return request(authUrl('/signup?redirect_to='+encodeURIComponent(location.origin+'/acceso')),{method:'POST',body:JSON.stringify({email,password})});
   }
-  async function signIn(email,password,captchaToken){
-    if(!captchaToken)throw Error('Completa la verificación anti-bot.');
-    const value=await request(authUrl('/token?grant_type=password'),{method:'POST',body:JSON.stringify({email,password,gotrue_meta_security:{captcha_token:captchaToken}})});
+  async function signIn(email,password){
+    const value=await request(authUrl('/token?grant_type=password'),{method:'POST',body:JSON.stringify({email,password})});
     setSession(value);return value.user;
   }
-  async function recover(email,captchaToken){
-    if(!captchaToken)throw Error('Completa la verificación anti-bot.');
-    return request(authUrl('/recover?redirect_to='+encodeURIComponent(location.origin+'/acceso')),{method:'POST',body:JSON.stringify({email,gotrue_meta_security:{captcha_token:captchaToken}})});
+  async function recover(email){
+    return request(authUrl('/recover?redirect_to='+encodeURIComponent(location.origin+'/acceso')),{method:'POST',body:JSON.stringify({email})});
   }
   async function verify(tokenHash,type){
     const result=await request(authUrl('/verify'),{method:'POST',body:JSON.stringify({token_hash:tokenHash,type})});

@@ -15,7 +15,7 @@ const libraries={zip:asset('xlsx','js',await read('vendor/zip.js'),js),pdf:asset
 libraries.legacy=asset('legacy-excel','js',await read('vendor/legacy-xls.js')+'\n'+await read('app/legacy-reader.js'),js);
 const reportStyle=asset('reportes','css',await read('app/reports.css'),'text/css; charset=utf-8');
 const reportScript=asset('reportes','js',await read('app/reports.js'),js);
-const authConfig='window.JUDA_AUTH_CONFIG='+JSON.stringify({url:'https://givjzxubhrijjijlurnn.supabase.co',key:'sb_publishable_BI2AxCmaMP9t5lX0_VtSsQ_wL9G43t3',turnstileSiteKey:'PENDIENTE'})+';';
+const authConfig='window.JUDA_AUTH_CONFIG='+JSON.stringify({url:'https://givjzxubhrijjijlurnn.supabase.co',key:'sb_publishable_BI2AxCmaMP9t5lX0_VtSsQ_wL9G43t3'})+';';
 const auth=asset('auth','js',authConfig+'\n'+await read('app/auth.js'),js);
 const accessScript=asset('acceso','js',await read('app/access.js'),js);
 assets['/reportes']={body:(await read('app/reports.html')).replace('__CSS__',reportStyle).replace('__JS__',reportScript),type:'text/html; charset=utf-8'};

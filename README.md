@@ -12,9 +12,9 @@ Antes de habilitar registros:
 
 1. En Supabase Auth, activa la confirmación de correo y agrega la URL final del Worker en **Authentication → URL Configuration**.
 2. Configura un SMTP personalizado para entregar correos a cualquier dirección.
-3. Crea un widget Cloudflare Turnstile. Guarda su clave pública como variable del Worker `TURNSTILE_SITE_KEY` y configura la clave secreta en **Supabase → Authentication → Bot and Abuse Protection**.
+3. En **Supabase → Authentication → Attack Protection**, deja desactivada la protección CAPTCHA para el ingreso, el registro y la recuperación de contraseña.
 
-Nunca guardes contraseñas, secretos SMTP ni la clave secreta de Turnstile en GitHub.
+Nunca guardes contraseñas ni secretos SMTP en GitHub.
 
 ## Datos privados por usuario
 
