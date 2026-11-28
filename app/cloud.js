@@ -35,7 +35,7 @@ async function saveAtomic(next,expected){
 }
 function showStart(){
  if(view!=='resumen'||S.tickets.length||S.receipts.length||S.expenses.length||$('.cloud-start'))return;
- $('#view').insertAdjacentHTML('afterbegin','<section class="cloud-start"><div><b>Trae los datos de tu cuenta anterior</b><p>Abre el respaldo JSON que descargaste para recuperar despachos, abonos, gastos y boletas.</p></div>'+button('cloud-backup','Abrir respaldo','','btn')+'</section>');
+ $('#view').insertAdjacentHTML('afterbegin','<section class="cloud-start"><div><b>Comienza con tu cuenta</b><p>Esta cuenta está vacía. Importa tu primer reporte de pagos o pesajes para registrar la actividad.</p></div>'+button('import','Importar reporte','','btn')+'</section>');
 }
 async function refreshCloud(){
  if(!db||checking||locked||document.hidden||dialog.open)return;
