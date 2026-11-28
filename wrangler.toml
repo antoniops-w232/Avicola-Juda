@@ -2,3 +2,6 @@ name = "avicola-juda"
 main = "dist/server/index.js"
 compatibility_date = "2026-11-27"
 workers_dev = true
+
+[vars]
+TURNSTILE_SITE_KEY = "0x4AAAAAAAGWe7X3mO96ni3fM"
