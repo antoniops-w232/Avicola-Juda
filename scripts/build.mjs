@@ -1,0 +1,30 @@
+import {readFile,writeFile,mkdir,copyFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
+import path from 'node:path';
+const root=fileURLToPath(new URL('../',import.meta.url));
+const read=f=>readFile(path.join(root,f),'utf8');
+const assets={};
+function asset(name,extension,body,type){
+ const id=createHash('sha256').update(body).digest('hex').slice(0,14);
+ const filename=name+'-'+id+'.'+extension;
+ assets['/assets/'+filename]={body,type};return filename;
+}
+const js='text/javascript; charset=utf-8';
+const libraries={zip:asset('xlsx','js',await read('vendor/zip.js'),js),pdf:asset('boletas','js',await read('vendor/pdf.js'),js)};
+libraries.legacy=asset('legacy-excel','js',await read('vendor/legacy-xls.js')+'\n'+await read('app/legacy-reader.js'),js);
+const reportStyle=asset('reportes','css',await read('app/reports.css'),'text/css; charset=utf-8');
+const reportScript=asset('reportes','js',await read('app/reports.js'),js);
+assets['/reportes']={body:(await read('app/reports.html')).replace('__CSS__',reportStyle).replace('__JS__',reportScript),type:'text/html; charset=utf-8'};
+const modules=['data','payment-import','changes','ui','accounts','validate','bill-pdf','whatsapp','actions','cloud'];
+const script='const libraryFiles='+JSON.stringify(libraries)+';\n'+(await Promise.all(modules.map(m=>read('app/'+m+'.js')))).join('\n');
+const css=asset('gestion','css',(await Promise.all(['style','accounts','gestion'].map(m=>read('app/'+m+'.css')))).join('\n'),'text/css; charset=utf-8');
+const app=asset('gestion','js',script,js);
+assets['/']={body:(await read('app/shell.html')).replace('__CSS__',css).replace('__JS__',app),type:'text/html; charset=utf-8'};
+assets['/acceso']={body:await read('app/access.html'),type:'text/html; charset=utf-8'};
+const dates='const dayPlus=(d,n)=>new Date(Date.parse(d+"T12:00:00Z")+n*86400000).toISOString().slice(0,10);';
+const worker=['const assets='+JSON.stringify(assets)+';',dates,await read('app/data.js'),await read('app/changes.js'),await read('app/validate.js'),await read('worker/index.js'),await read('worker/backup.js')].join('\n');
+await Promise.all(['dist/server','dist/.openai'].map(f=>mkdir(path.join(root,f),{recursive:true})));
+await writeFile(path.join(root,'dist/server/index.js'),worker);
+await copyFile(path.join(root,'.openai/hosting.json'),path.join(root,'dist/.openai/hosting.json'));
+console.log('Gestión web lista. Aplicación y bibliotecas con carga por separado.');
