@@ -13,8 +13,14 @@
     if(s.includes('invalid login credentials'))return 'El correo o la contraseña no coinciden.';
     if(s.includes('already registered')||s.includes('already been registered'))return 'Ese correo ya tiene una cuenta. Inicia sesión o recupera la contraseña.';
     if(s.includes('password should be')||s.includes('at least 8'))return 'La contraseña debe tener al menos 8 caracteres.';
-    if(err?.code==='unexpected_failure'||err?.status>=500||s.includes('error sending confirmation email'))return 'No se pudo enviar el correo de confirmación. Revisa la configuración SMTP y vuelve a intentarlo.';
-    if(s.includes('captcha')||s.includes('verification'))return 'Completa la verificación anti-bot y vuelve a intentarlo.';
+    if(s.includes('invalid-input-secret') || s.includes('missing-input-secret')) {
+      return 'El acceso está temporalmente bloqueado. El administrador debe actualizar la clave secreta de Turnstile en Supabase.';
+    }
+    if(err?.code==='captcha_failed' || s.includes('captcha')) {
+      return 'El servidor no pudo validar la comprobación de Cloudflare. Si el problema persiste, avisa al administrador.';
+    }
+    if(s.includes('error sending confirmation email'))return 'No se pudo enviar el correo de confirmación.';
+    if(err?.status>=500)return 'El servidor no pudo completar la solicitud. Inténtalo de nuevo en un momento.';
     if(s.includes('rate limit')||s.includes('429'))return 'Se hicieron varios intentos. Espera un momento y vuelve a intentarlo.';
     return err?.message||'No se pudo completar la operación. Revisa tu conexión e inténtalo de nuevo.';
   }
