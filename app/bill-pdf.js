@@ -40,21 +40,26 @@ async function billFile(d,includeWeights=false,compact=false){
    if(room(36))movementHead();
    text(short(m.date),L+6,y+5,9);text(hm(m.time),L+6,y+18,8,{color:muted});
    if(m.kind==='Abono')rect(134,y+3,37,15,pale);
-   text(m.kind,137,y+5,9,{bold:true,color:teal});text(m.ref,137,y+19,8,{color:muted,max:123});
+   text(m.kind,137,y+5,9,{bold:true,color:teal});text(m.kind==='Venta'?m.ref.replace(' gallinas · promedio ',' aves · ').replace(' kg/gallina',' kg/ave'):m.ref,137,y+19,8,{color:muted,max:165});
    movementAmounts(m).forEach((v,i)=>text(v,numericX[i],y+11,9.5,{right:true,bold:i===3}));
    y+=36;hr(y);
   }
-  room(103);y+=12;
-  for(const [label,value] of [['Importe de venta',d.total],['Abonos aplicados',d.paid]]){
+  room(d.credit?170:147);y+=12;
+  for(const [label,value] of [['Importe de venta',d.total],['Abonos aplicados',d.paid],...(d.credit?[['Saldo a favor',d.credit]]:[])]){
    text(label,L+230,y,10);text(money(value),R-9,y,11,{right:true,bold:true});y+=23;
   }
   rect(L+218,y,R-L-218,39,pale);text('Saldo por pagar',L+230,y+12,12,{bold:true,color:teal});text(money(d.balance),R-9,y+9,16,{right:true,bold:true,color:teal});y+=57;
+  if(pieceSummary(d)){
+   room(45);rect(L,y,R-L,36,pale);
+   text('Precio equivalente por kilo',L+8,y+4,8,{bold:true,color:teal});
+   text(pieceSummary(d),L+8,y+15,11,{bold:true});y+=43;
+  }
   if(includeWeights){
-   const positions=[244,323,410,473,R-7],layout=weightLayout(d.lines);
+   const positions=[199,270,327,402,476,R-7],layout=weightLayout(d.lines);
    const weightHead=()=>{
     text('Detalle de pesajes y precios',L,y,12,{bold:true});y+=22;
     rect(L,y,R-L,23,pale);text('Fecha / ticket',L+7,y+7,8,{bold:true});
-    [...layout.columns,'Peso cobro kg','S/ por kg','Total S/'].forEach((h,i)=>text(h,positions[i],y+7,8,{right:true,bold:true}));y+=23;
+    layout.columns.forEach((h,i)=>text(h,positions[i],y+7,8,{right:true,bold:true}));y+=23;
    };
    room(80);weightHead();
    for(const l of d.lines){

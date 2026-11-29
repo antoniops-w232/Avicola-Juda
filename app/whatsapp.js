@@ -6,9 +6,10 @@ function priceGroups(lines,key){
  const groups=new Map();
  for(const line of lines){
   const id=key(line);
-  if(!groups.has(id))groups.set(id,{...line,weight:0,subtotal:0,adjustment:0});
+  if(!groups.has(id))groups.set(id,{...line,weight:0,qty:0,subtotal:0,adjustment:0});
   const entry=groups.get(id);
   entry.weight+=line.live;
+  entry.qty+=line.qty;
   entry.subtotal+=line.amount;
   const adjustment=line.kind==='viva'?line.tare:line.merma;
   entry.adjustment=entry.adjustment==null||adjustment==null?null:entry.adjustment+adjustment;
@@ -16,21 +17,20 @@ function priceGroups(lines,key){
  return [...groups.values()];
 }
 function shareCaption(d){
- const rates=priceGroups(d.lines,l=>l.price);
- const weight=kg(sum(d.lines,l=>l.live))+' kg';
- const rateText=g=>g.price==null?'precio sin registrar':'S/ '+rateFormat.format(g.price)+'/kg';
- let weightText='• *Peso:* '+weight;
- if(rates.length===1)weightText+=' · '+rateText(rates[0]);
- else if(rates.length<=3)weightText+='\n'+rates.map(g=>kg(g.weight)+' kg a '+rateText(g)).join(' · ');
- else{
-  const prices=rates.filter(g=>g.price!=null).map(g=>g.price).sort((a,b)=>a-b);
-  weightText+='\nPrecios: S/ '+rateFormat.format(prices[0])+' a S/ '+rateFormat.format(prices.at(-1))+'/kg'+(prices.length<rates.length?' · Hay un precio sin registrar':'')+'. Detalle en la boleta.';
- }
+ const rates=priceGroups(d.lines,l=>JSON.stringify([l.price,l.piece]));
+ const qty=sum(d.lines,l=>l.qty),weight=sum(d.lines,l=>l.live),average=weight/Math.max(1,qty);
+ const weightText='• *Gallinas:* '+qty+' · *Peso promedio:* '+kg(average)+' kg/gallina · *Peso total:* '+kg(weight)+' kg';
+ const priceText=rates.map(g=>{
+  const base=g.price==null?'Precio pendiente':money(Math.round(g.price*100))+(g.piece?' por gallina':'/kg');
+  return g.piece?g.qty+' × '+base+' = '+money(g.subtotal):kg(g.weight)+' kg · '+base;
+ }).join(' · ');
+ const equivalent=pieceSummary(d);
  return [
   '*Avícola Judá*'+(d.demo?' · Muestra':''),
   docType(d)+' '+d.code+' · '+docPeriod(d),
-  d.name+' · '+d.market,'',weightText,
+  d.name+' · '+d.market,'',weightText,priceText,...(equivalent?['Equivalente por kilo: '+equivalent]:[]),
   'Venta: '+money(d.total)+' · Abonado: '+money(d.paid),
+  ...(d.credit?['Saldo a favor: '+money(d.credit)]:[]),
   (d.balance===0?'• *Pagado · Saldo: ':'• *Saldo por pagar: ')+money(d.balance)+'*'
  ].join('\n');
 }
@@ -41,11 +41,11 @@ function productName(l){
 }
 function drawShareBill(d,canvas){
  const {W,L,R,ink,teal,muted,pale,gold,white,text,rect,hr,newPage}=canvas;
- const rows=priceGroups(d.lines,l=>JSON.stringify([l.date,productName(l),l.price]));
+ const rows=priceGroups(d.lines,l=>JSON.stringify([l.date,productName(l),l.price,l.piece]));
  const perPage=15,pages=Math.ceil(rows.length/perPage);
  for(let n=0;n<pages;n++){
   const batch=rows.slice(n*perPage,(n+1)*perPage),last=n===pages-1;
-  const height=201+batch.length*33+(last?119:0)+35;
+  const height=201+batch.length*33+(last?119+(pieceSummary(d)?44:0)+(d.credit?22:0):0)+35;
   newPage(height);
   rect(0,0,W,63,ink);rect(L,16,32,32,teal);
   text('J',L+9,18,21,{color:gold,bold:true});
@@ -58,25 +58,28 @@ function drawShareBill(d,canvas){
   text(d.name,L,108,14,{bold:true,max:R-L});
   text('Mercado '+d.market,L,128,10,{color:muted,max:R-L});
   text(docPeriod(d),L,151,10,{bold:true});
-  text(kg(sum(d.lines,l=>l.live))+' kg en total',R,151,10,{right:true,color:teal,bold:true});
+  text(d.qty+' gallinas · '+kg(d.average)+' kg promedio',R,151,10,{right:true,color:teal,bold:true});
   rect(L,175,R-L,22,pale);
   text('Fecha / producto',L+5,181,8,{bold:true});
   const positions=[204,276,R-5];
-  ['Peso kg','S/ por kg','Importe S/'].forEach((v,i)=>text(v,positions[i],181,8,{right:true,bold:true}));
+  ['Peso kg','Precio base','Importe S/'].forEach((v,i)=>text(v,positions[i],181,8,{right:true,bold:true}));
   let y=201;
   for(const row of batch){
-   text(short(row.date),L+5,y+2,10,{bold:true});
-   const adjustmentLabel=row.kind==='viva'?'Tara':'Aum.';
-   const adjustment=row.adjustment==null?'': ' · '+adjustmentLabel+' '+kg(row.adjustment)+' kg';
-   text(productName(row)+adjustment,L+5,y+15,8,{color:muted,max:145});
+   text(short(row.date)+' · '+productName(row),L+5,y+2,9,{bold:true,max:149});
+   text(row.qty+(row.qty===1?' gallina':' gallinas')+' · '+kg(row.weight/Math.max(1,row.qty))+' kg/ave',L+5,y+15,8,{color:muted,max:145});
    text(kg(row.weight),positions[0],y+7,10,{right:true});
-   text(row.price==null?'Sin dato':rateFormat.format(row.price),positions[1],y+7,10,{right:true});
+   const rate=row.price;
+   text(rate==null?'Sin dato':kg(rate)+(row.piece?'/ave':'/kg'),positions[1],y+7,10,{right:true});
    text(kg(row.subtotal/100),positions[2],y+7,10,{right:true,bold:true});
    y+=33;hr(y-2);
   }
   if(last){
    y+=10;
-   for(const [label,amount] of [['Importe de venta',d.total],['Abonos aplicados',d.paid]]){
+   if(pieceSummary(d)){
+    rect(L,y,R-L,37,pale);text('PRECIO EQUIVALENTE POR KILO',L+7,y+4,8,{bold:true,color:teal});
+    text(pieceSummary(d),L+7,y+17,10,{bold:true});y+=44;
+   }
+   for(const [label,amount] of [['Importe de venta',d.total],['Abonos aplicados',d.paid],...(d.credit?[['Saldo a favor',d.credit]]:[])]){
     text(label,L+5,y,10,{color:muted});text(money(amount),R-5,y,11,{right:true,bold:true});y+=22;
    }
    rect(L,y+4,R-L,42,teal);text('Saldo por pagar',L+12,y+18,11,{color:white,bold:true});

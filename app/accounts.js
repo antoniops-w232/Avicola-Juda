@@ -14,7 +14,7 @@ function exampleLedger(){
 function accountState(){if(!accountUI.demo)return S;return simulated??=exampleLedger();}
 function accountId(t,s){
  const i=identity(t.raw,s.aliases);
- return i.market==='Contado'?'CONTADO|'+t.key:norm(i.market)+'|'+norm(i.name);
+ return /^CONTADO(?:\s+\d+)?$/i.test(i.name)?'CONTADO|'+t.key:norm(i.market)+'|'+norm(i.name);
 }
 function accountContext(){
  const s=accountState(),groups=getGroup(s.tickets,t=>accountId(t,s)).sort((a,b)=>a[0].localeCompare(b[0],'es'));
@@ -32,9 +32,9 @@ function makeDoc(ctx,ts,weekly=null){
  if(!ordered.length)return null;
  const keys=new Set(ordered.map(t=>t.key));
  const movements=ledgerRows({s,ts:ordered,keys});
- const lines=ordered.flatMap(t=>t.lines.map(l=>({...l,date:t.date,no:t.no,kind:t.kind||'pelada'})));
- const total=sum(lines,l=>l.amount),paidAmt=sum(movements,m=>m.payment);
- return {demo:accountUI.demo,weekly:!!weekly,code:weekly?.id||codeOf(ordered[0]),name:weekly?.name||ctx.i.name,market:weekly?.market||ctx.i.market,start:weekly?.start||ordered[0].date,end:weekly?.end||ordered.at(-1).date,created:weekly?.created||ordered[0].date,lines,movements,total,paid:paidAmt,balance:total-paidAmt,count:ordered.length,keys:[...keys],qty:sum(lines,l=>l.qty)};
+ const lines=ordered.flatMap(t=>t.lines.map(l=>{const piece=isPieceTicket(t),amount=lineCharge(l,t);return {...l,date:t.date,no:t.no,kind:t.kind||'pelada',piece,amount,avgWeight:l.qty?l.live/l.qty:0,priceKg:piece?perKilo(amount,l.live):l.price};}));
+ const total=sum(lines,l=>l.amount),paidRaw=sum(movements,m=>m.payment);
+ return {demo:accountUI.demo,weekly:!!weekly,code:weekly?.id||codeOf(ordered[0]),name:weekly?.name||ctx.i.name,market:weekly?.market||ctx.i.market,start:weekly?.start||ordered[0].date,end:weekly?.end||ordered.at(-1).date,created:weekly?.created||ordered[0].date,lines,movements,total,paid:paidRaw,credit:Math.max(0,paidRaw-total),balance:Math.max(0,total-paidRaw),count:ordered.length,keys:[...keys],qty:sum(lines,l=>l.qty),weight:sum(lines,l=>l.live),average:sum(lines,l=>l.live)/Math.max(1,sum(lines,l=>l.qty))};
 }
 function selectedDoc(ctx){
  const draft=accountUI.draft;
@@ -48,7 +48,7 @@ function paymentLabel(p){return p.cash&&p.yape?'Efectivo + Yape':p.yape?'Yape':'
 function docStatus(d){return d.balance===0?'Pagado':d.paid?'Abono parcial':'Pendiente';}
 function statusTag(d){return tag(docStatus(d),d.balance===0?'ok':'gold');}
 function ledgerRows(ctx){
- const movements=ctx.ts.map(t=>({date:t.date,time:t.lines[0].time,kind:'Venta',ref:ticketRef(t),weight:sum(t.lines,l=>l.live),charge:billed(t),payment:0,id:saleId(t)}));
+ const movements=ctx.ts.map(t=>({date:t.date,time:t.lines[0].time,kind:'Venta',ref:ticketRef(t)+' · '+sum(t.lines,l=>l.qty)+' gallinas · promedio '+kg(sum(t.lines,l=>l.live)/Math.max(1,sum(t.lines,l=>l.qty)))+' kg/gallina',weight:sum(t.lines,l=>l.live),charge:billed(t),payment:0,id:saleId(t)}));
  const ticketsByKey=new Map(ctx.ts.map(t=>[t.key,t]));
  for(const p of ctx.s.receipts){
   if(p.void)continue;
@@ -76,23 +76,26 @@ function movementTable(rows,interactive=false){
 function historyTable(ctx){
  const docs=ctx.ts.map(t=>({id:saleId(t),d:makeDoc(ctx,[t])})).concat(ctx.docs.map(w=>({id:w.id,d:makeDoc(ctx,ctx.ts.filter(t=>w.keys.includes(t.key)),w)})));
  docs.sort((a,b)=>b.d.created.localeCompare(a.d.created)||Number(b.d.weekly)-Number(a.d.weekly)||b.d.code.localeCompare(a.d.code));
- return table(['Boleta','Fecha','!Importe','!Pagado','!Saldo','Estado'],docs.map(({id,d})=>'<tr>'+td(button('see-doc',esc(d.code),id,'textbtn')+'<small class="sub">'+(d.weekly?'Semanal':'Por venta')+'</small>')+td(short(d.created))+td(money(d.total),'num')+td(money(d.paid),'num')+td(money(d.balance),'num name')+td(statusTag(d))+'</tr>'));
+ return table(['Boleta','Fecha','!Gallinas','!Prom. kg/gallina','!Importe','!Pagado','!Saldo','Estado'],docs.map(({id,d})=>'<tr>'+td(button('see-doc',esc(d.code),id,'textbtn')+'<small class="sub">'+(d.weekly?'Semanal':'Por venta')+'</small>')+td(short(d.created))+td(d.qty,'num')+td(kg(d.average),'num')+td(money(d.total),'num')+td(money(d.paid),'num')+td(money(d.balance),'num name')+td(statusTag(d))+'</tr>'));
+}
+function pieceSummary(d){
+ const rows=d.lines.filter(l=>l.piece);
+ if(!rows.length)return '';
+ const cents=sum(rows,l=>l.amount), weight=sum(rows,l=>l.live);
+ const rate=perKilo(cents,weight);
+ return rate==null?'Sin peso registrado':money(cents)+' ÷ '+kg(weight)+' kg = aprox. S/ '+kg(rate)+'/kg';
 }
 function weightLayout(lines){
- const hasLive=lines.some(l=>l.kind==='viva'),hasPlucked=lines.some(l=>l.kind!=='viva');
- if(!hasLive)return {columns:['Pelado kg','Aumento kg'],note:'Aumento = merma del Excel.'};
- if(!hasPlucked)return {columns:['Bruto kg','Tara kg'],note:'Gallina viva: se cobra el peso neto (bruto menos tara).'};
- return {columns:['Pelado / bruto kg','Aumento / tara kg'],note:'Pelada: peso pelado y aumento. Viva: peso bruto y tara.'};
+ return {columns:['Gallinas','Prom. kg/ave','Peso kg','Precio base','Equiv. S/kg','Total S/'],note:'Promedio = peso de cobro dividido entre gallinas.'};
 }
 function weightValues(l){
- const first=l.kind==='viva'?l.gross:l.net,second=l.kind==='viva'?l.tare:l.merma;
- return [kg(first),second==null?dash:kg(second),kg(l.live),l.price==null?dash:kg(l.price),kg(l.amount/100)];
+ return [String(l.qty),kg(l.avgWeight),kg(l.live),l.price==null?'—':kg(l.price)+(l.piece?'/ave':'/kg'),l.priceKg==null?dash:kg(l.priceKg),kg(l.amount/100)];
 }
 const missingMerma=d=>d.lines.some(l=>l.kind!=='viva'&&l.merma==null);
 function paper(d){
  const layout=weightLayout(d.lines);
  const rows=d.lines.map(l=>'<tr>'+td(short(l.date)+'<small class="sub">'+esc(ticketRef(l))+' · '+hm(l.time)+'</small>')+weightValues(l).map((v,i)=>td(v,i===4?'num name':'num')).join('')+'</tr>');
- return `<article class="boleta"><div class="paperhead"><div class="paperbrand"><span class="logoprint">J</span><div><b>Avícola Judá</b><small>E.I.R.L.</small></div></div><span class="paperstate">${statusTag(d)}</span></div><div class="doctitle"><small>${d.demo?'MUESTRA · ':''}CONTROL INTERNO</small><h2>${d.weekly?'Boleta semanal':'Boleta de venta'}</h2><div class="doccode">${esc(d.code)}</div></div><div class="paperwho"><div><small>Cliente / mercado</small><b>${esc(d.name)} · ${esc(d.market)}</b></div><div><small>${d.weekly?'Periodo de despachos':'Fecha del despacho'}</small><b>${short(d.start)}${d.weekly?' – '+short(d.end):''}</b></div></div><div class="paper-movements">${movementTable(d.movements)}</div><div class="totalslip">${cashRow('Importe de venta',money(d.total))}${cashRow('Abonos aplicados',money(d.paid))}<div class="finalbalance"><span>Saldo por pagar</span><strong>${money(d.balance)}</strong></div></div><details class="weight-detail"><summary>Detalle de pesajes y precios</summary><div class="paperlines">${table(['Fecha / ticket',...layout.columns.map(h=>'!'+h),'!Peso cobro kg','!S/ por kg','!Total S/'],rows)}</div><div class="paperfootnote">${esc(layout.note)} ${d.qty} gallinas · ${d.count} ${d.count===1?'despacho':'despachos'}.</div>${missingMerma(d)?'<p class="notice">Falta la merma en algún pesaje. Puedes recuperarla importando el reporte original.</p>':''}</details><div class="paperlegal">${d.demo?'Datos de ejemplo · ':''}Documento de control interno · Prototipo sin emisión SUNAT.</div></article>`;
+ return `<article class="boleta"><div class="paperhead"><div class="paperbrand"><span class="logoprint">J</span><div><b>Avícola Judá</b><small>E.I.R.L.</small></div></div><span class="paperstate">${statusTag(d)}</span></div><div class="doctitle"><small>${d.demo?'MUESTRA · ':''}CONTROL INTERNO</small><h2>${d.weekly?'Boleta semanal':'Boleta de venta'}</h2><div class="doccode">${esc(d.code)}</div></div><div class="paperwho"><div><small>Cliente / mercado</small><b>${esc(d.name)} · ${esc(d.market)}</b></div><div><small>${d.weekly?'Periodo de despachos':'Fecha del despacho'}</small><b>${short(d.start)}${d.weekly?' – '+short(d.end):''}</b></div></div><div class="paper-movements">${movementTable(d.movements)}</div><div class="totalslip">${cashRow('Gallinas',d.qty)}${cashRow('Peso promedio',kg(d.average)+' kg/gallina')}${cashRow('Importe de venta',money(d.total))}${cashRow('Abonos aplicados',money(d.paid))}${d.credit?cashRow('Saldo a favor',money(d.credit)):''}<div class="finalbalance"><span>Saldo por pagar</span><strong>${money(d.balance)}</strong></div></div>${pieceSummary(d)?'<div class="piecebox"><small>Precio equivalente por kilo</small><strong>'+esc(pieceSummary(d))+'</strong></div>':''}<details open class="weight-detail"><summary>Detalle de pesajes y precios</summary><div class="paperlines">${table(['Fecha / ticket',...layout.columns.map(h=>'!'+h)],rows)}</div><div class="paperfootnote">${esc(layout.note)} ${d.qty} gallinas · ${d.count} ${d.count===1?'despacho':'despachos'}.</div>${missingMerma(d)?'<p class="notice">Falta la merma en algún pesaje. Puedes recuperarla importando el reporte original.</p>':''}</details><div class="paperlegal">${d.demo?'Datos de ejemplo · ':''}Documento de control interno · Prototipo sin emisión SUNAT.</div></article>`;
 }
 function receiptTools(d){
  return '<div class="docactions">'+button('bill-pdf',ic('backup')+'Descargar PDF','','btn')+button('bill-share','WhatsApp','','btn primary')+'</div>';
@@ -100,8 +103,8 @@ function receiptTools(d){
 function accountPage(){
  const ctx=accountContext();if(!ctx.ts.length)return panel('Cuenta del cliente',emptyMsg('Importa un reporte de pesaje para consultar las cuentas.'));
  const full=makeDoc(ctx,ctx.ts),d=selectedDoc(ctx);
- const opts=ctx.groups.map(([k,ts])=>{const c=identity(ts[0].raw,ctx.s.aliases);return opt(k,c.name+' · '+c.market+(c.market==='Contado'?' · #'+ts[0].no:''),k===accountUI.client);}).join('');
- return `<div class="bookbar"><label>Cliente y mercado<select id="accountPick">${opts}</select></label><div class="btnrow">${button('account-mode',accountUI.demo?'Volver a mis cuentas':'Ver ejemplo semanal','','btn small')}${button('weekly','Armar boleta semanal','','btn primary')}</div></div>${accountUI.demo?'<div class="demo-strip">Estás viendo un ejemplo de Cliente de prueba. Los abonos y despachos de esta vista son de prueba.</div>':''}<div class="accountstats"><div class="acctstat feature"><small>Saldo pendiente</small><b>${money(full.balance)}</b></div><div class="acctstat"><small>Total vendido</small><b>${money(full.total)}</b></div><div class="acctstat"><small>Total abonado</small><b>${money(full.paid)}</b></div></div><div class="booklayout"><section class="bookmain"><div class="bookhead"><div><small>Cuenta corriente</small><h2>${esc(ctx.i.name)}</h2><p>Mercado ${esc(ctx.i.market)}</p></div>${button('account-pay','Registrar abono','','btn small')}</div><div class="booktabs">${button('book-tab','Movimientos','mov',accountUI.section==='mov'?'booktab active':'booktab')}${button('book-tab','Historial de boletas','docs',accountUI.section==='docs'?'booktab active':'booktab')}</div>${accountUI.section==='mov'?movementTable(ledgerRows(ctx),true):historyTable(ctx)}<p class="bookhint">${accountUI.section==='mov'?'El saldo acumula las ventas y descuenta los abonos aplicados en cada fecha.':'Cada venta tiene su boleta. Una boleta semanal agrupa las ventas elegidas y conserva sus importes originales.'}</p></section><section class="bookpreview"><div class="previewheading"><h2>Vista de la boleta</h2>${button('bill-expand','Ampliar','','textbtn')}</div>${paper(d)}${receiptTools(d)}</section></div>`;
+ const opts=ctx.groups.map(([k,ts])=>{const c=identity(ts[0].raw,ctx.s.aliases);return opt(k,c.name+' · '+c.market+(k.startsWith('CONTADO|')?' · #'+ts[0].no:''),k===accountUI.client);}).join('');
+ return `<div class="bookbar"><label>Cliente y mercado<select id="accountPick">${opts}</select></label><div class="btnrow">${button('account-mode',accountUI.demo?'Volver a mis cuentas':'Ver ejemplo semanal','','btn small')}${button('weekly','Armar boleta semanal','','btn primary')}</div></div>${accountUI.demo?'<div class="demo-strip">Estás viendo un ejemplo de Cliente de prueba. Los abonos y despachos de esta vista son de prueba.</div>':''}<div class="accountstats"><div class="acctstat feature"><small>Saldo pendiente</small><b>${money(full.balance)}</b>${full.credit?'<small>A favor: '+money(full.credit)+'</small>':''}</div><div class="acctstat"><small>Total vendido</small><b>${money(full.total)}</b></div><div class="acctstat"><small>Peso promedio</small><b>${kg(full.average)} kg/ave</b></div><div class="acctstat"><small>Total abonado</small><b>${money(full.paid)}</b></div></div><div class="booklayout"><section class="bookmain"><div class="bookhead"><div><small>Cuenta corriente</small><h2>${esc(ctx.i.name)}</h2><p>Mercado ${esc(ctx.i.market)}</p></div>${button('account-pay','Registrar abono','','btn small')}</div><div class="booktabs">${button('book-tab','Movimientos','mov',accountUI.section==='mov'?'booktab active':'booktab')}${button('book-tab','Historial de boletas','docs',accountUI.section==='docs'?'booktab active':'booktab')}</div>${accountUI.section==='mov'?movementTable(ledgerRows(ctx),true):historyTable(ctx)}<p class="bookhint">${accountUI.section==='mov'?'El saldo acumula las ventas y descuenta los abonos aplicados en cada fecha.':'Cada venta tiene su boleta. Una boleta semanal agrupa las ventas elegidas y conserva sus importes originales.'}</p></section><section class="bookpreview"><div class="previewheading"><h2>Vista de la boleta</h2>${button('bill-expand','Ampliar','','textbtn')}</div>${paper(d)}${receiptTools(d)}</section></div>`;
 }
 function showAccount(t,showSale=false){
  if(dialog.open)dialog.close();accountUI.demo=false;accountUI.client=accountId(t,S);accountUI.draft=null;accountUI.document=showSale?saleId(t):'';accountUI.section=showSale?'docs':'mov';move('boletas');
@@ -114,7 +117,7 @@ function updateWeekOptions(){
  const f=$('#weeklyForm');if(!f)return;const {start,end}=scopedForm(f);const ctx=accountContext();
  const ok=dateCell(start)&&dateCell(end)&&end>=start&&end<=dayPlus(start,6);
  const ts=ok?orderTs(ctx.ts.filter(t=>t.date>=start&&t.date<=end)).reverse():[];
- $('#weekOptions').innerHTML=!ok?'<div class="notice">Elige un periodo de uno a siete días.</div>':ts.length?'<div class="weeklychecks">'+ts.map(t=>`<label><input type="checkbox" name="sale" value="${esc(t.key)}" checked><span>${short(t.date)} · ${esc(ticketRef(t))} <small>${kg(sum(t.lines,l=>l.live))} kg</small></span><b>${money(billed(t))}</b></label>`).join('')+'</div>':emptyMsg('Este cliente no tiene despachos en ese periodo.');
+ $('#weekOptions').innerHTML=!ok?'<div class="notice">Elige un periodo de uno a siete días.</div>':ts.length?'<div class="weeklychecks">'+ts.map(t=>{const qty=sum(t.lines,l=>l.qty),weight=sum(t.lines,l=>l.live);return `<label><input type="checkbox" name="sale" value="${esc(t.key)}" checked><span>${short(t.date)} · ${esc(ticketRef(t))} <small>${qty} gallinas · ${kg(weight/Math.max(1,qty))} kg promedio · ${kg(weight)} kg total</small></span><b>${money(billed(t))}</b></label>`;}).join('')+'</div>':emptyMsg('Este cliente no tiene despachos en ese periodo.');
  f.querySelector('[type=submit]').disabled=!ts.length;
 }
 async function bookChange(mut,msg,after){
@@ -159,8 +162,7 @@ document.addEventListener('click',async e=>{
  if(a==='bill-pdf'||a==='bill-share'){
   const d=selectedDoc(accountContext());
   if(a==='bill-share'){await shareDialog(d);return;}
-  const includeWeights=!!b.closest('dialog,.bookpreview')?.querySelector('.weight-detail[open]');
-  const file=await billFile(d,includeWeights);dl(file.name,file);say('PDF listo para descargar.');return;
+  const file=await billFile(d,true);dl(file.name,file);say('PDF listo para descargar.');return;
  }
  }catch(err){errorUI(err);}
 });

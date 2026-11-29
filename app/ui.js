@@ -74,8 +74,8 @@ const td=(text,cls='')=>'<td class="'+cls+'">'+text+'</td>';
 function ticketStatus(t){const bal=left(S,t);return bal===0?tag('Pagado','ok'):bal===billed(t)?tag('Por cobrar','gold'):tag('Abono parcial','grey');}
 function ticketTable(ts,full=false){
  if(!ts.length)return emptyMsg('No se encontraron despachos con estos filtros.');
- return table(full?['Ticket y fecha','Cliente','Mercado','Hora','!Gallinas','!Peso cobro (kg)','!P. pelado (kg)','!Importe','!Saldo','Estado']:['Ticket','Cliente','Mercado','Hora','!Importe','Estado'],ts.map(t=>{
-  let i=who(t),ls=t.lines;return `<tr data-action="ticket" data-key="${esc(t.key)}">`+td(button('ticket',esc(ticketRef(t)),t.key,'textbtn')+(full?'<small class="sub">'+short(t.date)+'</small>':''))+td(esc(i.name),'name')+td(esc(i.market))+td(hm(ls[0].time))+(full?td(sum(ls,l=>l.qty),'num')+td(kg(sum(ls,l=>l.live)),'num')+td(t.kind==='viva'?'—':kg(sum(ls,l=>l.net)),'num'):'')+td(money(billed(t)),'num name')+(full?td(money(left(S,t)),'num'):'')+td(ticketStatus(t))+'</tr>';
+ return table(full?['Ticket y fecha','Cliente','Mercado','Hora','!Gallinas','!Peso cobro (kg)','!Promedio kg/gallina','!P. pelado (kg)','!Importe','!Saldo','Estado']:['Ticket','Cliente','Mercado','Hora','!Importe','Estado'],ts.map(t=>{
+  let i=who(t),ls=t.lines,qty=sum(ls,l=>l.qty),weight=sum(ls,l=>l.live);return `<tr data-action="ticket" data-key="${esc(t.key)}">`+td(button('ticket',esc(ticketRef(t)),t.key,'textbtn')+(full?'<small class="sub">'+short(t.date)+'</small>':''))+td(esc(i.name),'name')+td(esc(i.market))+td(hm(ls[0].time)+(full?'':'<small class="sub">'+kg(weight/qty)+' kg/gallina</small>'))+(full?td(qty,'num')+td(kg(weight),'num')+td(kg(weight/Math.max(1,qty)),'num')+td(t.kind==='viva'?'—':kg(sum(ls,l=>l.net)),'num'):'')+td(money(billed(t)),'num name')+(full?td(money(left(S,t)),'num'):'')+td(ticketStatus(t))+'</tr>';
  }));
 }
 function cashInfo(){
@@ -86,9 +86,9 @@ function overview(){
  const ts=txDay(),c=cashInfo(),ls=ts.flatMap(t=>t.lines),gs=getGroup(ts,t=>who(t).market).map(([m,ts])=>[m,sum(ts,billed)]).sort((a,b)=>b[1]-a[1]);
  const keys=new Set(ts.map(t=>t.key)),total=sum(ts,billed);
  const collected=sum(S.receipts.filter(p=>!p.void),p=>sum(p.alloc.filter(a=>keys.has(a.key)),a=>a.cents));
- const pending=total-collected,percent=total?(collected*100/total).toLocaleString('es-PE',{maximumFractionDigits:2}):0;
+ const pending=sum(ts,t=>left(S,t)),percent=total?((total-pending)*100/total).toLocaleString('es-PE',{maximumFractionDigits:2}):0;
  const types=getGroup(ts,t=>t.kind==='viva'?'Gallina viva':'Gallina pelada').sort((a,b)=>sum(b[1],billed)-sum(a[1],billed));
- const products=types.map(([name,tickets])=>{const lines=tickets.flatMap(t=>t.lines);return '<div class="product-line"><span>'+name+'<small>'+sum(lines,l=>l.qty)+' gallinas · '+kg(sum(lines,l=>l.live))+' kg</small></span><b>'+money(sum(tickets,billed))+'</b></div>';}).join('');
+ const products=types.map(([name,tickets])=>{const lines=tickets.flatMap(t=>t.lines),qty=sum(lines,l=>l.qty),weight=sum(lines,l=>l.live);return '<div class="product-line"><span>'+name+'<small>'+qty+' gallinas · '+kg(weight)+' kg · promedio '+kg(weight/Math.max(1,qty))+' kg/gallina</small></span><b>'+money(sum(tickets,billed))+'</b></div>';}).join('');
  const collection='<section class="collection-panel"><div class="collection-copy"><h2>Cobranza de los despachos</h2><strong>'+money(pending)+'</strong><span>Saldo pendiente de la jornada seleccionada</span></div><div class="collection-progress"><div><b>'+percent+'% cobrado</b><span>'+money(collected)+' aplicado</span></div><progress value="'+(total?collected:0)+'" max="'+(total||1)+'">'+percent+'%</progress>'+button('nav','Ver cuentas de clientes','boletas','collection-link')+'</div></section>';
  const unmatched=pDay().filter(p=>!p.other&&free(p)>0).length;
  const linkCash=unmatched?'<div class="reconcile">'+button('reconcile','Conciliar '+unmatched+' cobros','','textbtn')+'</div>':'';
@@ -110,17 +110,18 @@ function refreshFiltered(){
  if(view==='despachos'){const p=pager(list.length);content=ticketTable(list.slice(filter.page*35,filter.page*35+35),true)+p+`<div class="summaryline">${list.length} tickets · Despachado ${money(sum(list,billed))} · Saldo de estos tickets ${money(sum(list,t=>left(S,t)))}</div>`;}
  else{
  const groups=getGroup(list,keyWho).sort((a,b)=>who(a[1][0]).name.localeCompare(who(b[1][0]).name,'es')),p=pager(groups.length);
- content=(groups.length?table(['Cliente','Mercado','!Tickets','!Despachado','!Aplicado','!Saldo'],groups.slice(filter.page*35,filter.page*35+35).map(([k,ts])=>{const i=who(ts[0]),v=sum(ts,billed),b=sum(ts,t=>left(S,t));return '<tr>'+td(button('client',esc(i.name),k,'textbtn'))+td(esc(i.market))+td(ts.length,'num')+td(money(v),'num')+td(money(v-b),'num')+td(money(b),'num name')+'</tr>';})):emptyMsg('No hay clientes para esta selección.'))+p;
+ content=(groups.length?table(['Cliente','Mercado','!Tickets','!Gallinas','!Peso promedio kg/gallina','!Despachado','!Aplicado','!Saldo'],groups.slice(filter.page*35,filter.page*35+35).map(([k,ts])=>{const i=who(ts[0]),v=sum(ts,billed),b=sum(ts,t=>left(S,t)),ls=ts.flatMap(t=>t.lines),qty=sum(ls,l=>l.qty),weight=sum(ls,l=>l.live);return '<tr>'+td(button('client',esc(i.name),k,'textbtn'))+td(esc(i.market))+td(ts.length,'num')+td(qty,'num')+td(kg(weight/Math.max(1,qty)),'num')+td(money(v),'num')+td(money(sum(ts,t=>paid(S,t.key))),'num')+td(money(b),'num name')+'</tr>';})):emptyMsg('No hay clientes para esta selección.'))+p;
  }
  $('#filtered').innerHTML=content;
 }
 function marketsPage(){
- const gs=getGroup(filter.all?S.tickets:txDay(),t=>who(t).market).sort((a,b)=>sum(b[1],billed)-sum(a[1],billed));return (gs.length?'<div class="groupgrid">'+gs.map(([m,ts])=>`<button class="marketcard ${filter.market===m?'sel':''}" data-action="pick-market" data-key="${esc(m)}"><strong>${esc(m)}</strong><span>${money(sum(ts,billed))}</span><small>${ts.length} tickets</small></button>`).join('')+'</div>':'')+panel('Cuentas por cliente',filterBar('mercados')+'<div id="filtered"></div>');
+ const gs=getGroup(filter.all?S.tickets:txDay(),t=>who(t).market).sort((a,b)=>sum(b[1],billed)-sum(a[1],billed));return (gs.length?'<div class="groupgrid">'+gs.map(([m,ts])=>{const ls=ts.flatMap(t=>t.lines),qty=sum(ls,l=>l.qty),weight=sum(ls,l=>l.live);return `<button class="marketcard ${filter.market===m?'sel':''}" data-action="pick-market" data-key="${esc(m)}"><strong>${esc(m)}</strong><span>${money(sum(ts,billed))}</span><small>${ts.length} tickets · ${qty} gallinas · prom. ${kg(weight/Math.max(1,qty))} kg/gallina</small></button>`;}).join('')+'</div>':'')+panel('Cuentas por cliente',filterBar('mercados')+'<div id="filtered"></div>');
 }
 function dailyMovements(receipts){
  const rows=txDay().map(t=>{
-  const person=who(t);
-  return {time:t.lines[0].time,action:'ticket',key:t.key,name:person.name,detail:ticketRef(t)+' · '+person.market,sale:billed(t)};
+  const client=who(t);
+  const qty=sum(t.lines,l=>l.qty),weight=sum(t.lines,l=>l.live);
+  return {time:t.lines[0].time,action:'ticket',key:t.key,name:client.name,detail:ticketRef(t)+' · '+client.market+' · '+qty+' gallinas · promedio '+kg(weight/Math.max(1,qty))+' kg/gallina',sale:billed(t)};
  });
  for(const p of receipts)rows.push({time:p.time,action:'receipt',key:p.id,name:p.raw,detail:paymentLabel(p),payment:p.cash+p.yape,other:p.other});
  if(!rows.length)return emptyMsg('Sin despachos ni pagos registrados el '+short(day)+'.');

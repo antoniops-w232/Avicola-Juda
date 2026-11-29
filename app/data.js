@@ -5,17 +5,25 @@ const norm = v => tidy(v).normalize('NFD').replace(/\p{M}/gu, '').toUpperCase();
 const label = v => tidy(v).toLocaleLowerCase('es-PE').replace(/(^|\s)(\p{L})/gu, (m,s,c) => s+c.toUpperCase()).replace(/\bDe\b/g,'de');
 const marketAliases = [
  ['3 Estrellas','3 ESTRELLAS','TRES ESTRELLAS'],['2 de Mayo','DOS DE MAYO','2 DE MAYO'],['3 de Octubre','3 DE OCTUBRE','TRES DE OCTUBRE'],
- ['La Victoria','LA VICTORIA'],['BB.AA','BB.AA','BB.AA.','BB AA'],['Perla','PERLA'],['Centro','CENTRO'],['Progreso','PROGRESO'],
+ ['La Victoria','LA VICTORIA'],['Buenos Aires','BUENOS AIRES','BUENOS AIRE','BB.AA','BB.AA.','BB AA'],['Perla','PERLA'],['Centro','CENTRO'],['Progreso','PROGRESO'],
  ['Santa','SANTA'],['Israelita','ISRAELITA'],['Miramar','MIRAMAR'],['Sierra','SIERRA']
 ];
 function identity(raw, aliases) {
  const k=norm(raw);
- if(Object.hasOwn(aliases,k)) return aliases[k];
- if(/^(CONTADO|CONTDO|COTADO|CONTAD|CONTA)(\s+\d+)?$/.test(k)) return {name:'Contado'+(k.match(/\s+\d+$/)?.[0]||''),market:'Contado'};
+ if (byBird(raw)) {
+  const baseName=tidy(raw).replace(/\s+pieza$/i,'');
+  return {name:aliases[k]?.name || label(baseName),market:'Pieza'};
+ }
+ if(Object.hasOwn(aliases,k)) {
+  const saved=aliases[k];
+  const market=['',unknown,'CONTADO','LOCAL','MERCADO LOCAL','SIN MERCADO','POR ASIGNAR'].includes(norm(saved.market))?'Mercado local':saved.market;
+  return {name:saved.name,market};
+ }
+ if(/^(CONTADO|CONTDO|COTADO|CONTAD|CONTA)(\s+\d+)?$/.test(k)) return {name:'Contado'+(k.match(/\s+\d+$/)?.[0]||''),market:'Mercado local'};
  for(const [market,...ends] of marketAliases) for(const end of ends) {
   if(k.endsWith(' '+end)) return {name:label(tidy(raw).slice(0,-end.length).trim()),market};
  }
- return {name:label(raw),market:unknown};
+ return {name:label(raw),market:'Mercado local'};
 }
 function numberOf(v) {
  if(typeof v==='number') return Number.isFinite(v)?v:NaN;
@@ -180,7 +188,9 @@ function noteSheet(sheet,year){
  }
  return days;
 }
-const billed=t=>sum(t.lines,l=>l.amount);
+const isPieceTicket = t => byBird(t.raw);
+const lineCharge = (line,ticket) => chargeCents(ticket.raw,line);
+const billed = t => sum(t.lines, line => lineCharge(line,t));
 const paymentIndexes=new WeakMap();
 function paid(state,key){
  if(state!==S)return sum(state.receipts.filter(p=>!p.void),p=>sum(p.alloc.filter(a=>a.key===key),a=>a.cents));
@@ -191,7 +201,7 @@ function paid(state,key){
  }
  return paymentIndexes.get(state).get(key)||0;
 }
-const left=(state,t)=>billed(t)-paid(state,t.key);
+const left=(state,t)=>Math.max(0,billed(t)-paid(state,t.key));
 const free=p=>p.cash+p.yape-sum(p.alloc,a=>a.cents);
 function empty(){return {version:1,revision:0,tickets:[],receipts:[],expenses:[],notes:[],aliases:{},date:'2026-11-06'};}
 function mergeRows(existing,incoming,id,match) {

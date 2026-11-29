@@ -11,12 +11,19 @@ const marketAliases = [
 ];
 function identity(raw, aliases) {
  const k=norm(raw);
- if(Object.hasOwn(aliases,k)) return aliases[k];
- if(/^(CONTADO|CONTDO|COTADO|CONTAD|CONTA)(\s+\d+)?$/.test(k)) return {name:'Contado'+(k.match(/\s+\d+$/)?.[0]||''),market:'Contado'};
+ if (byBird(raw)) {
+  const baseName=tidy(raw).replace(/\s+pieza$/i,'');
+  return {name:aliases[k]?.name || label(baseName),market:'Pieza'};
+ }
+ if(Object.hasOwn(aliases,k)) {
+  const saved=aliases[k], market=tidy(saved.market);
+  return {name:saved.name,market:!market||['POR ASIGNAR','CONTADO','LOCAL','MERCADO LOCAL','SIN MERCADO'].includes(norm(market))?'Mercado local':market};
+ }
+ if(/^(CONTADO|CONTDO|COTADO|CONTAD|CONTA)(\s+\d+)?$/.test(k)) return {name:'Contado'+(k.match(/\s+\d+$/)?.[0]||''),market:'Mercado local'};
  for(const [market,...ends] of marketAliases) for(const end of ends) {
   if(k.endsWith(' '+end)) return {name:label(tidy(raw).slice(0,-end.length).trim()),market};
  }
- return {name:label(raw),market:unknown};
+ return {name:label(raw),market:'Mercado local'};
 }
 
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -51,7 +58,8 @@ function cards(rows) {
 }
 function ths(cols){return '<thead><tr>'+cols.map((v,i)=>'<th scope="col"'+(i===0?' class="l"':'')+'>'+v+'</th>').join('')+'</tr></thead>'}
 function totalsRow(label,rs) {
-  return '<tr class="sub"><td class="l">'+label+'</td><td>'+sum(rs,'qty')+'</td><td>'+dec(sum(rs,'kg'))+'</td><td></td><td>'+dec(sum(rs,'cents')/100)+'</td></tr>';
+  const qty=sum(rs,'qty'),kg=sum(rs,'kg');
+  return '<tr class="sub"><td class="l">'+label+'</td><td>'+qty+'</td><td>'+dec(kg)+'</td><td>'+dec(qty?kg/qty:0)+'</td><td></td><td>'+dec(sum(rs,'cents')/100)+'</td></tr>';
 }
 function marketSheet(market,rs,date) {
   const tickets=new Map();
@@ -60,9 +68,9 @@ function marketSheet(market,rs,date) {
     tickets.get(row.id).push(row);
   }
   const lines=[...tickets.values()].sort((a,b)=>a[0].name.localeCompare(b[0].name,'es'));
-  const cols=['Cliente y pedido','Gallinas','Peso de cobro (kg)','S/ por kg','Importe S/'];
+  const cols=['Cliente y pedido','Gallinas','Peso de cobro (kg)','Promedio kg/gallina','S/ por kg','Importe S/'];
   const body=lines.map(ticket=>{
-    const detail=ticket.map(r=>'<tr><td class="l"><strong>'+esc(r.name)+'</strong><span class="muted">'+esc(r.ref)+'</span></td><td>'+r.qty+'</td><td>'+dec(r.kg)+'</td><td>'+dec(r.price)+'</td><td>'+dec(r.cents/100)+'</td></tr>').join('');
+    const detail=ticket.map(r=>'<tr><td class="l"><strong>'+esc(r.name)+'</strong><span class="muted">'+esc(r.ref)+'</span></td><td>'+r.qty+'</td><td>'+dec(r.kg)+'</td><td>'+dec(r.qty?r.kg/r.qty:0)+'</td><td>'+dec(r.price)+'</td><td>'+dec(r.cents/100)+'</td></tr>').join('');
     return '<tbody>'+detail+(ticket.length>1?totalsRow('Total del pedido',ticket):'')+'</tbody>';
   }).join('');
   const notes = [];
@@ -70,9 +78,44 @@ function marketSheet(market,rs,date) {
   return '<article class="sheet">'+header(market,date,'Reporte por mercado')+cards(rs)+'<h2 class="summarytitle">Detalle de pedidos por cliente</h2><div class="scroll"><table class="grid orders">'+ths(cols)+body+'<tbody>'+totalsRow('Total del mercado',rs)+'</tbody></table></div>'+(notes.length?'<p class="legend">'+notes.join(' ')+'</p>':'')+'</article>';
 }
 function summarySheet(groups,rows,date) {
-  const summaryRow=(market,rs,total=false)=>'<tr'+(total?' class="sub"':'')+'><td class="l">'+esc(market)+'</td><td>'+count(rs)+'</td><td>'+sum(rs,'qty')+'</td><td>'+dec(sum(rs,'kg'))+'</td><td>'+dec(sum(rs,'cents')/100)+'</td></tr>';
-  return '<article class="sheet">'+header('Resumen general',date,'Cierre de despachos')+cards(rows)+'<h2 class="summarytitle">Totales por mercado</h2><div class="scroll"><table class="grid summary">'+ths(['Mercado','Pedidos','Gallinas','Cobro kg','Importe S/'])+'<tbody>'+groups.map(([m,rs])=>summaryRow(m,rs)).join('')+summaryRow('Total de la jornada',rows,true)+'</tbody></table></div></article>';
+  const summaryRow=(market,rs,total=false)=>{const qty=sum(rs,'qty'),kg=sum(rs,'kg');return '<tr'+(total?' class="sub"':'')+'><td class="l">'+esc(market)+'</td><td>'+count(rs)+'</td><td>'+qty+'</td><td>'+dec(kg)+'</td><td>'+dec(qty?kg/qty:0)+'</td><td>'+dec(sum(rs,'cents')/100)+'</td></tr>';};
+  return '<article class="sheet">'+header('Resumen general',date,'Cierre de despachos')+cards(rows)+'<h2 class="summarytitle">Totales por mercado</h2><div class="scroll"><table class="grid summary">'+ths(['Mercado','Pedidos','Gallinas','Cobro kg','Promedio kg/gallina','Importe S/'])+'<tbody>'+groups.map(([m,rs])=>summaryRow(m,rs)).join('')+summaryRow('Total de la jornada',rows,true)+'</tbody></table></div></article>';
 }
+
+function dailyMessage(date,scope,groups){
+ const selected=scope.startsWith('m')?groups.slice(Number(scope.slice(1)),Number(scope.slice(1))+1):groups;
+ const text=['Avícola Judá · Despachos',dateLabel(date)];
+ const stats=rs=>{
+  const birds=sum(rs,'qty'),weight=sum(rs,'kg');
+  return birds+(birds===1?' gallina':' gallinas')+' · '+dec(weight)+' kg · promedio '+dec(birds?weight/birds:0)+' kg/ave · '+money(sum(rs,'cents'));
+ };
+ for(const [market,rows] of selected){
+  text.push('',market);
+  if(scope!=='summary'){
+   for(const row of rows){
+    const rate=row.piece&&row.basePrice!=null?' · '+money(Math.round(row.basePrice*100))+'/ave'+(row.price==null?'':' · equiv. '+money(Math.round(row.price*100))+'/kg'):'';
+    text.push(row.name+' · '+row.ref.split(' · ').slice(0,3).join(' · '),stats([row])+rate);
+   }
+  }
+  text.push('Total del mercado · '+stats(rows));
+ }
+ if(scope==='all'||scope==='summary')text.push('','Total de la jornada · '+stats(selected.flatMap(([,rs])=>rs)));
+ return text.join('\n');
+}
+function bindDailyMessage(){
+ const dialog=document.querySelector('#message-dialog'),area=document.querySelector('#message-body'),status=document.querySelector('#copy-status');
+ document.querySelector('#daily-message').onclick=()=>{
+  const date=document.querySelector('#days').value;
+  area.value=dailyMessage(date,document.querySelector('#scope').value,groupRows(records.filter(r=>r.date===date)));
+  status.textContent='';dialog.showModal();
+ };
+ document.querySelector('#message-close').onclick=()=>dialog.close();
+ document.querySelector('#message-copy').onclick=async()=>{
+  try{await navigator.clipboard.writeText(area.value);status.textContent='Mensaje copiado.';}
+  catch{area.focus();area.select();status.textContent='Texto seleccionado. Usa la opción Copiar de tu dispositivo.';}
+ };
+}
+
 function render(){
   const date=document.querySelector('#days').value;
   const rows=records.filter(r=>r.date===date);
@@ -114,13 +157,11 @@ function packSheets(sheets) {
 
 async function initReport(){
  try{
-  const session=await fetch('/api/session',{cache:'no-store'});
-  if(session.status===401){location.replace('/acceso');return;}
-  if(!session.ok)throw Error();
-  const {id}=await session.json();
-  const ledger=await fetch('/api/ledger',{cache:'no-store',headers:{'X-Juda-Account':id}});
-  if(!ledger.ok)throw Error();
-  const data=await ledger.json();
+  const auth=window.judaAuth;
+  if(!auth.session()){location.replace('/acceso');return;}
+  const user=await auth.user();
+  const entries=await auth.db('/juda_ledgers?select=payload&user_id=eq.'+encodeURIComponent(user.id));
+  const data=entries[0]?.payload;
   if(!data?.tickets?.length){document.querySelector('#error').textContent='Aún no hay despachos registrados.';return;}
   records=data.tickets.flatMap(t=>{
       if(!Array.isArray(t.lines)||!t.lines.length||typeof t.raw!=='string'||!t.key||!/^\d{4}-\d{2}-\d{2}$/.test(t.date))throw Error();
@@ -133,7 +174,9 @@ async function initReport(){
         if(!live && Number.isFinite(l.net)) extra.push('Pelado '+dec(l.net)+' kg');
         if(!live && Number.isFinite(l.merma)) extra.push('Merma '+dec(l.merma)+' kg');
         const ref=['Ticket '+t.no,product,'Pesaje '+(l.item??index+1),tidy(l.time).slice(0,5),...extra].filter(Boolean).join(' · ');
-        return {name:tidy(i.name)||'Sin nombre',market:i.market,date:t.date,id:t.key,kg:l.live,qty:l.qty,cents:l.amount,price:l.price,ref};
+        const piece=byBird(t.raw),cents=chargeCents(t.raw,l);
+        const price=piece?perKilo(cents,l.live):l.price;
+        return {name:tidy(i.name)||'Sin nombre',market:i.market,date:t.date,id:t.key,kg:l.live,qty:l.qty,cents,price,piece,basePrice:l.price,ref:ref+(piece&&l.price!=null?' · S/ '+dec(l.price)+'/gallina':'')};
       });
     });
     
@@ -143,11 +186,12 @@ async function initReport(){
   const requested=new URLSearchParams(location.search).get('fecha');
   if(requested && /^\d{4}-\d{2}-\d{2}$/.test(requested) && !dates.includes(requested))days.add(new Option(requested,requested),0);
   days.value=requested&&[...days.options].some(o=>o.value===requested)?requested:dates[0];
-  const refresh=()=>{const any=records.some(r=>r.date===days.value);document.querySelector('#error').textContent=any?'':'No hay despachos en esta jornada.';document.querySelector('#print').disabled=!any;document.querySelector('#scope').disabled=!any;if(any)render();else document.querySelector('#pages').replaceChildren();};
+  const refresh=()=>{const any=records.some(r=>r.date===days.value);document.querySelector('#error').textContent=any?'':'No hay despachos en esta jornada.';document.querySelector('#print').disabled=!any;document.querySelector('#daily-message').disabled=!any;document.querySelector('#scope').disabled=!any;if(any)render();else document.querySelector('#pages').replaceChildren();};
+  bindDailyMessage();
   days.onchange=()=>{document.querySelector('#scope').value='all';refresh();};
   document.querySelector('#scope').onchange=refresh;
   document.querySelector('#print').onclick=()=>window.print();
   refresh();
- }catch{document.querySelector('#error').textContent='No se pudo cargar la jornada. Vuelve a abrir el reporte desde Despachos.';}
+ }catch(err){if(err.status===401){location.replace('/acceso');return;}document.querySelector('#error').textContent='No se pudo cargar la jornada. Vuelve a abrir el reporte desde Despachos.';}
 }
 initReport();
