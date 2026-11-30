@@ -18,11 +18,11 @@ function pop(title,body,tag='Avícola Judá'){
  $('#dialogtitle').textContent=title;$('#dialogtag').textContent=tag;$('#dialogbody').innerHTML=body;if(!dialog.open)dialog.showModal();dialog.scrollTop=0;
 }
 function errorUI(e){let text=e.message||String(e);if(dialog.open){let el=$('#dialogErr');if(!el){el=document.createElement('div');el.id='dialogErr';el.className='error';el.setAttribute('role','alert');$('#dialogbody').prepend(el);}el.textContent=text;dialog.scrollTop=0;}else say(text);}
-async function change(mut,ok,after,saveDay=day,{retryImport=false}={}){
+async function change(mut,ok,after,saveDay=day,{retryImport=false,resetLedger=false}={}){
  if(locked)return;
  locked=true;
  const save=async()=>{
-  const next=structuredClone(S);
+  const next=resetLedger?{...empty(),weeklies:[]}:structuredClone(S);
   const result=mut(next);
   if(retryImport && result.added===0 && !result.updated)return false;
   next.date=saveDay;

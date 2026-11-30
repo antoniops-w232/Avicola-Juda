@@ -46,11 +46,37 @@ async function refreshCloud(){
   else if(!locked)connection('Sincronizado');
  }catch{if(!locked)connection('Sin conexión');}finally{checking=false;}
 }
+function openReset(){
+ if(!db || locked){say('Espera a que termine la sincronización.');return;}
+ const revision=S.revision;
+ pop('Reiniciar registros', '<p>Se borrarán los despachos, cobros, gastos, notas, boletas y asignaciones de clientes y mercados de todas las fechas. Los saldos volverán a cero.</p>'+
+  details([['Cuenta',accountEmail],['Despachos',S.tickets.length],['Cobros',S.receipts.length]])+
+  '<form id="resetLedger" class="form"><label>Escribe REINICIAR para confirmar<input name="confirmation" autocomplete="off" required></label><div class="btnrow"><button type="button" class="btn" data-action="close">Cancelar</button><button type="submit" class="btn primary" disabled>Borrar registros y reiniciar</button></div></form>','Todas las jornadas');
+ const form=$('#resetLedger');
+ const confirmation=form.elements.confirmation;
+ const submit=form.querySelector('[type="submit"]');
+ const confirmed=()=>confirmation.value.trim()==='REINICIAR';
+ confirmation.oninput=()=>{submit.disabled=!confirmed();};
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  if(!confirmed() || locked)return;
+  if(S.revision!==revision){dialog.close();say('Los datos cambiaron. Abre Reiniciar de nuevo para revisarlos.');return;}
+  submit.disabled=true;
+  const today=dtNow();
+  await change(()=>{},'Registros reiniciados.',()=>{
+   day=today;cashTab='jornada';shareReady=null;restoreCandidate=null;chosenFile='';
+   Object.assign(accountUI,{demo:false,client:'',section:'mov',document:'',draft:null});
+   move('resumen');showStart();
+  },today,{resetLedger:true});
+  if(form.isConnected)submit.disabled=!confirmed();
+ };
+}
 $('#accountBtn').addEventListener('click',()=>{
  pop('Mi cuenta',details([['Correo de acceso',accountEmail],['Almacenamiento','Privado para esta cuenta']])+
- '<p class="callout">Tus datos solo se muestran en esta cuenta. Cierra sesión si compartes el dispositivo.</p><div class="session-links"><a class="recovery-link" href="/acceso#recover">Cambiar o recuperar contraseña</a><button class="btn" data-action="auth-signout" type="button">Cerrar sesión</button></div>','Avícola Judá');
+ '<p class="callout">Tus datos solo se muestran en esta cuenta. Cierra sesión si compartes el dispositivo.</p><div class="session-links"><a class="recovery-link" href="/acceso#recover">Cambiar o recuperar contraseña</a><button class="btn" data-action="auth-signout" type="button">Cerrar sesión</button><button class="btn" data-action="reset-ledger" type="button">Reiniciar</button></div>','Avícola Judá');
 });
 document.addEventListener('click',async e=>{
+ if(e.target.closest('[data-action="reset-ledger"]')){openReset();return;}
  if(e.target.closest('[data-action="cloud-backup"]')){backupMenu();$('#restoreFile').click();}
  if(e.target.closest('[data-action="auth-signout"]')){await auth.signOut();location.replace('/acceso');}
 });
