@@ -127,17 +127,24 @@ function shareDialog(d){
   const attached='<div class="share-document">'+badge+'<div><b>'+esc(docType(d)+' '+d.code)+'</b><small>Documento PDF</small></div></div>';
   const nativeButton=native?button('native-file','Compartir mensaje y PDF','','btn primary'):'';
   const imageButton=button('share-image','Compartir como imagen','','btn');
+  const imageDownload=button('image-download','Descargar imagen','','btn');
   const web='<a class="btn '+(native?'':'primary')+'" data-action="share-web" href="https://wa.me/?text='+encodeURIComponent(caption)+'" target="_blank" rel="noopener noreferrer">Descargar PDF y abrir WhatsApp</a>';
   const hint=native?'Elige WhatsApp y el chat del cliente. Si solo aparece el documento, puedes copiar el mensaje.':'Se descargará la boleta y se abrirá el mensaje. En el chat del cliente, adjunta el PDF descargado.';
-  pop('Enviar boleta por WhatsApp','<div class="share-message">'+preview+'</div>'+attached+'<div class="share-buttons">'+nativeButton+web+imageButton+'</div><p class="sub share-hint">'+hint+'</p><div class="share-links">'+button('copy-caption','Copiar mensaje','','textbtn')+button('share-download','Descargar solo el PDF','','textbtn')+'</div><p class="share-status sub" role="status"></p>',d.name+' · '+d.market);
+  pop('Enviar boleta por WhatsApp','<div class="share-message">'+preview+'</div>'+attached+'<div class="share-buttons">'+nativeButton+web+imageButton+imageDownload+'</div><p class="sub share-hint">'+hint+'</p><div class="share-links">'+button('copy-caption','Copiar mensaje','','textbtn')+button('share-download','Descargar solo el PDF','','textbtn')+'</div><p class="share-status sub" role="status"></p>',d.name+' · '+d.market);
  });
 }
 document.addEventListener('click',async e=>{
  const action=e.target.closest('[data-action]')?.dataset.action;
- if(!shareReady||!['share-download','share-web','native-file','copy-caption','share-image'].includes(action))return;
+ if(!shareReady||!['share-download','share-web','native-file','copy-caption','share-image','image-download'].includes(action))return;
  const {file,payload,images}=shareReady;
  const status=document.querySelector('.share-status');
  if(action==='share-download'||action==='share-web'){dl(file.name,file);return;}
+ if(action==='image-download'){
+  if(!images.length){status.textContent='No se pudo crear la imagen. Vuelve a abrir la boleta.';return;}
+  for(const image of images)dl(image.name,image);
+  status.textContent=images.length===1?'Imagen descargada. Abre WhatsApp y adjúntala al mensaje.':'Imágenes descargadas. Abre WhatsApp y adjunta todas las páginas.';
+  return;
+ }
  if(action==='share-image'){
   const trigger=e.target.closest('[data-action]');
   trigger.disabled=true;status.textContent='Preparando imagen de la boleta…';
@@ -150,7 +157,7 @@ document.addEventListener('click',async e=>{
     for(const image of images)dl(image.name,image);
     status.textContent=images.length===1?'Imagen descargada. Abre WhatsApp y adjúntala al mensaje.':'Imágenes descargadas. Abre WhatsApp y adjunta todas las páginas.';
    }
-  }catch(err){if(err.name!=='AbortError')status.textContent='No se pudo compartir la imagen. Inténtalo nuevamente.';else status.textContent='';}
+  }catch(err){if(err.name!=='AbortError')status.textContent='No se pudo abrir el menú para compartir. Pulsa «Descargar imagen» y adjúntala en WhatsApp.';else status.textContent='';}
   finally{trigger.disabled=false;}
   return;
  }
