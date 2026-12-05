@@ -1,4 +1,4 @@
-const recordKeys={tickets:'key',receipts:'id',expenses:'id',notes:'id',weeklies:'id'};
+const recordKeys={tickets:'key',returns:'key',receipts:'id',expenses:'id',notes:'id',weeklies:'id'};
 function ledgerChanges(before,after){
  const changes={date:after.date,records:{}};
  for(const [name,key] of Object.entries(recordKeys)){

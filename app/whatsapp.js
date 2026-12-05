@@ -31,7 +31,8 @@ function shareCaption(d){
   d.name+' · '+d.market,'',weightText,priceText,...(equivalent?['Equivalente por kilo: '+equivalent]:[]),
   'Venta: '+money(d.total)+' · Abonado: '+money(d.paid),
   ...(d.credit?['Saldo a favor: '+money(d.credit)]:[]),
-  (d.balance===0?'• *Pagado · Saldo: ':'• *Saldo por pagar: ')+money(d.balance)+'*'
+  (d.balance===0?'• *Pagado · Saldo: ':'• *Saldo por pagar: ')+money(d.balance)+'*',
+  ...(d.returns?.length?['','*Observaciones de devolución (sin efecto en el saldo)*',...d.returns.map(r=>short(r.date)+' · '+ticketRef(r)+' · '+returnText(r))]:[])
  ].join('\n');
 }
 function productName(l){
@@ -42,9 +43,10 @@ function productName(l){
 function drawShareBill(d,canvas){
  const {W,L,R,ink,teal,muted,pale,gold,white,text,rect,hr,newPage}=canvas;
  const rows=priceGroups(d.lines,l=>JSON.stringify([l.date,productName(l),l.price,l.piece]));
- const perPage=15,pages=Math.ceil(rows.length/perPage);
+ const entries=[...rows.map(row=>({row})),...(d.returns||[]).map(observation=>({observation}))];
+ const perPage=15,pages=Math.ceil(entries.length/perPage);
  for(let n=0;n<pages;n++){
-  const batch=rows.slice(n*perPage,(n+1)*perPage),last=n===pages-1;
+  const batch=entries.slice(n*perPage,(n+1)*perPage),last=n===pages-1;
   const height=201+batch.length*33+(last?119+(pieceSummary(d)?44:0)+(d.credit?22:0):0)+35;
   newPage(height);
   rect(0,0,W,63,ink);rect(L,16,32,32,teal);
@@ -64,7 +66,12 @@ function drawShareBill(d,canvas){
   const positions=[204,276,R-5];
   ['Peso kg','Precio base','Importe S/'].forEach((v,i)=>text(v,positions[i],181,8,{right:true,bold:true}));
   let y=201;
-  for(const row of batch){
+  for(const {row,observation} of batch){
+   if(observation){
+    rect(L,y,R-L,31,pale);text('Devolución · '+short(observation.date)+' · '+ticketRef(observation),L+5,y+2,9,{bold:true,max:R-L-10});
+    text(returnText(observation)+' · Solo observación',L+5,y+16,9,{color:ink,max:R-L-10});
+    y+=33;continue;
+   }
    text(short(row.date)+' · '+productName(row),L+5,y+2,9,{bold:true,max:149});
    text(row.qty+(row.qty===1?' gallina':' gallinas')+' · '+kg(row.weight/Math.max(1,row.qty))+' kg/ave',L+5,y+15,8,{color:muted,max:145});
    text(kg(row.weight),positions[0],y+7,10,{right:true});

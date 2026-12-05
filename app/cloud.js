@@ -34,7 +34,7 @@ async function saveAtomic(next,expected){
  }catch(error){connection('Revisar conexión');apiError(error);}
 }
 function showStart(){
- if(view!=='resumen'||S.tickets.length||S.receipts.length||S.expenses.length||$('.cloud-start'))return;
+ if(view!=='resumen'||S.tickets.length||S.receipts.length||S.expenses.length||S.returns?.length||$('.cloud-start'))return;
  $('#view').insertAdjacentHTML('afterbegin','<section class="cloud-start"><div><b>Comienza con tu cuenta</b><p>Esta cuenta está vacía. Importa tu primer reporte de pagos o pesajes para registrar la actividad.</p></div>'+button('import','Importar reporte','','btn')+'</section>');
 }
 async function refreshCloud(){

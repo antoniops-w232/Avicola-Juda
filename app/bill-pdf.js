@@ -54,6 +54,15 @@ async function billFile(d,includeWeights=false,compact=false){
    text('Precio equivalente por kilo',L+8,y+4,8,{bold:true,color:teal});
    text(pieceSummary(d),L+8,y+15,11,{bold:true});y+=43;
   }
+  if(d.returns?.length){
+   const heading=()=>{text('Observaciones de devolución · sin efecto en el saldo',L,y,11,{bold:true,color:teal});y+=23;};
+   room(48);heading();
+   for(const r of d.returns){
+    if(room(22))heading();
+    text(short(r.date)+' · '+ticketRef(r),L+4,y,9,{max:195});
+    text(returnText(r),R-4,y,10,{right:true});y+=22;
+   }
+  }
   if(includeWeights){
    const positions=[199,270,327,402,476,R-7],layout=weightLayout(d.lines);
    const weightHead=()=>{

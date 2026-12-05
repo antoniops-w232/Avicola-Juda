@@ -70,7 +70,7 @@ function marketSheet(market,rs,date) {
   const lines=[...tickets.values()].sort((a,b)=>a[0].name.localeCompare(b[0].name,'es'));
   const cols=['Cliente y pedido','Gallinas','Peso de cobro (kg)','Promedio kg/gallina','S/ por kg','Importe S/'];
   const body=lines.map(ticket=>{
-    const detail=ticket.map(r=>'<tr><td class="l"><strong>'+esc(r.name)+'</strong><span class="muted">'+esc(r.ref)+'</span></td><td>'+r.qty+'</td><td>'+dec(r.kg)+'</td><td>'+dec(r.qty?r.kg/r.qty:0)+'</td><td>'+dec(r.price)+'</td><td>'+dec(r.cents/100)+'</td></tr>').join('');
+    const detail=ticket.map(r=>'<tr><td class="l"><strong>'+esc(r.name)+'</strong><span class="muted">'+esc(r.ref)+'</span>'+(r.returnNote?'<small class="muted">'+esc(r.returnNote)+'</small>':'')+'</td><td>'+r.qty+'</td><td>'+dec(r.kg)+'</td><td>'+dec(r.qty?r.kg/r.qty:0)+'</td><td>'+dec(r.price)+'</td><td>'+dec(r.cents/100)+'</td></tr>').join('');
     return '<tbody>'+detail+(ticket.length>1?totalsRow('Total del pedido',ticket):'')+'</tbody>';
   }).join('');
   const notes = [];
@@ -95,6 +95,7 @@ function dailyMessage(date,scope,groups){
    for(const row of rows){
     const rate=row.piece&&row.basePrice!=null?' · '+money(Math.round(row.basePrice*100))+'/ave'+(row.price==null?'':' · equiv. '+money(Math.round(row.price*100))+'/kg'):'';
     text.push(row.name+' · '+row.ref.split(' · ').slice(0,3).join(' · '),stats([row])+rate);
+    if(row.returnNote)text.push(row.returnNote);
    }
   }
   text.push('Total del mercado · '+stats(rows));
@@ -163,6 +164,14 @@ async function initReport(){
   const entries=await auth.db('/juda_ledgers?select=payload&user_id=eq.'+encodeURIComponent(user.id));
   const data=entries[0]?.payload;
   if(!data?.tickets?.length){document.querySelector('#error').textContent='Aún no hay despachos registrados.';return;}
+  const notesByTicket=new Map();
+  for(const r of data.returns||[]){
+   if(!r.target)continue;
+   const birds=sum(r.lines,'qty'),weight=sum(r.lines,'live'),value=sum(r.lines,'amount');
+   const note='Devolución del '+r.date.split('-').reverse().join('/')+' · #'+r.no+' · '+birds+(birds===1?' gallina':' gallinas')+' · '+dec(weight)+' kg · '+money(value)+' (solo observación)';
+   if(!notesByTicket.has(r.target))notesByTicket.set(r.target,[]);
+   notesByTicket.get(r.target).push(note);
+  }
   records=data.tickets.flatMap(t=>{
       if(!Array.isArray(t.lines)||!t.lines.length||typeof t.raw!=='string'||!t.key||!/^\d{4}-\d{2}-\d{2}$/.test(t.date))throw Error();
       const i=identity(t.raw,data.aliases||{});
@@ -176,7 +185,7 @@ async function initReport(){
         const ref=['Ticket '+t.no,product,'Pesaje '+(l.item??index+1),tidy(l.time).slice(0,5),...extra].filter(Boolean).join(' · ');
         const piece=byBird(t.raw),cents=chargeCents(t.raw,l);
         const price=piece?perKilo(cents,l.live):l.price;
-        return {name:tidy(i.name)||'Sin nombre',market:i.market,date:t.date,id:t.key,kg:l.live,qty:l.qty,cents,price,piece,basePrice:l.price,ref:ref+(piece&&l.price!=null?' · S/ '+dec(l.price)+'/gallina':'')};
+        return {returnNote:index===0?(notesByTicket.get(t.key)||[]).join(' / '):'',name:tidy(i.name)||'Sin nombre',market:i.market,date:t.date,id:t.key,kg:l.live,qty:l.qty,cents,price,piece,basePrice:l.price,ref:ref+(piece&&l.price!=null?' · S/ '+dec(l.price)+'/gallina':'')};
       });
     });
     

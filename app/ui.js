@@ -113,6 +113,7 @@ function refreshFiltered(){
  content=(groups.length?table(['Cliente','Mercado','!Tickets','!Gallinas','!Peso promedio kg/gallina','!Despachado','!Aplicado','!Saldo'],groups.slice(filter.page*35,filter.page*35+35).map(([k,ts])=>{const i=who(ts[0]),v=sum(ts,billed),b=sum(ts,t=>left(S,t)),ls=ts.flatMap(t=>t.lines),qty=sum(ls,l=>l.qty),weight=sum(ls,l=>l.live);return '<tr>'+td(button('client',esc(i.name),k,'textbtn'))+td(esc(i.market))+td(ts.length,'num')+td(qty,'num')+td(kg(weight/Math.max(1,qty)),'num')+td(money(v),'num')+td(money(sum(ts,t=>paid(S,t.key))),'num')+td(money(b),'num name')+'</tr>';})):emptyMsg('No hay clientes para esta selección.'))+p;
  }
  $('#filtered').innerHTML=content;
+ if(view==='despachos'&&$('#returnList'))$('#returnList').innerHTML=returnsPanel();
 }
 function marketsPage(){
  const gs=getGroup(filter.all?S.tickets:txDay(),t=>who(t).market).sort((a,b)=>sum(b[1],billed)-sum(a[1],billed));return (gs.length?'<div class="groupgrid">'+gs.map(([m,ts])=>{const ls=ts.flatMap(t=>t.lines),qty=sum(ls,l=>l.qty),weight=sum(ls,l=>l.live);return `<button class="marketcard ${filter.market===m?'sel':''}" data-action="pick-market" data-key="${esc(m)}"><strong>${esc(m)}</strong><span>${money(sum(ts,billed))}</span><small>${ts.length} tickets · ${qty} gallinas · prom. ${kg(weight/Math.max(1,qty))} kg/gallina</small></button>`;}).join('')+'</div>':'')+panel('Cuentas por cliente',filterBar('mercados')+'<div id="filtered"></div>');
@@ -148,7 +149,7 @@ function render(){
  document.body.classList.toggle('account-screen',view==='boletas');
  $('#datePick').value=day;$('#nav').innerHTML=navItems.map(([k,t,i])=>button('nav',ic(i)+'<span class="navlong">'+t+'</span><span class="navshort">'+({mercados:'Mercados',caja:'Caja',boletas:'Boletas'}[k]||t)+'</span>',k,'navbtn '+(k===view?'active':''))).join('');$('#crumb').textContent=navItems.find(x=>x[0]===view)[1];
  $('#title').textContent={resumen:'Resumen de jornada',despachos:'Despachos',mercados:'Clientes y mercados',caja:'Caja y pagos',boletas:'Cuentas y boletas'}[view];$('#subtitle').textContent={resumen:dateFmt(day),despachos:'Pesajes, importes y saldos por ticket.',mercados:'Cuentas de clientes agrupadas por mercado.',caja:'Cobros, gastos y conciliación de la jornada.',boletas:'Historial de ventas, abonos y saldos de cada cliente.'}[view];
- $('#view').innerHTML=view==='boletas'?accountPage():view==='resumen'?overview():view==='caja'?cashPage():view==='mercados'?marketsPage():panel('Registro de despachos',filterBar('despachos')+'<div id="filtered"></div>','','El saldo se actualiza al aplicar cobros al ticket.');
+ $('#view').innerHTML=view==='boletas'?accountPage():view==='resumen'?overview():view==='caja'?cashPage():view==='mercados'?marketsPage():'<div id="returnList"></div>'+panel('Registro de despachos',filterBar('despachos')+'<div id="filtered"></div>','','El saldo se actualiza al aplicar cobros al ticket.');
  if(view==='despachos'||view==='resumen'){
   const link=document.createElement('a');link.className='btn';link.href='/reportes?fecha='+encodeURIComponent(day);link.textContent='Reporte por mercado';
   $('#view').prepend(link);

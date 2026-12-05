@@ -203,7 +203,8 @@ function paid(state,key){
 }
 const left=(state,t)=>Math.max(0,billed(t)-paid(state,t.key));
 const free=p=>p.cash+p.yape-sum(p.alloc,a=>a.cents);
-function empty(){return {version:1,revision:0,tickets:[],receipts:[],expenses:[],notes:[],aliases:{},date:'2026-11-06'};}
+const isReturn=t=>/(?:^|\s)ANA\s+DEV\.?(?=$|[\s,;:/()-])/.test(norm(t.raw));
+function empty(){return {version:1,revision:0,tickets:[],returns:[],receipts:[],expenses:[],notes:[],aliases:{},date:'2026-11-06'};}
 function mergeRows(existing,incoming,id,match) {
  const known=new Map(existing.map(v=>[v[id],v]));let added=0,dups=0;
  for(const row of incoming){
@@ -224,9 +225,9 @@ function copyMerma(target,source){
 function merge(state, input){
  const summary={added:0,dups:0};
  const add=(a,b,k,f)=>{const r=mergeRows(a,b||[],k,f);summary.added+=r.added;summary.dups+=r.dups;};
- const map=new Map(state.tickets.map(t=>[t.key,t]));summary.updated=0;
+ const map=new Map([...state.tickets,...(state.returns||[])].map(t=>[t.key,t]));summary.updated=0;
  for(const t of input.tickets||[]){
-  const prev=map.get(t.key);if(!prev){state.tickets.push(t);map.set(t.key,t);summary.added++;continue;}
+  const prev=map.get(t.key);if(!prev){const list=isReturn(t)?(state.returns??=[]):state.tickets;list.push(t);map.set(t.key,t);summary.added++;continue;}
   if(sameSale(prev)!==sameSale(t)||prev.lines.some((l,i)=>l.merma!=null&&t.lines[i].merma!=null&&l.merma!==t.lines[i].merma))throw Error('El ticket '+t.no+' ya existe con otros datos. Revisa el archivo.');
   if(copyMerma(prev,t))summary.updated++;else summary.dups++;
  }

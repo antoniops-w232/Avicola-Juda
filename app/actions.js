@@ -7,7 +7,7 @@ function openTicket(k){
  const qty=sum(ls,l=>l.qty),weight=sum(ls,l=>l.live),piece=isPieceTicket(t);
  const lines=table(['Ítem','Hora','Producto','!Gallinas','!Peso cobro kg','!Promedio kg/gallina','!S/ por kg','!Importe'],ls.map(l=>{const amount=lineCharge(l,t),rate=piece?perKilo(amount,l.live):l.price;return '<tr>'+td(l.item)+td(hm(l.time))+td(esc(l.product))+td(l.qty,'num')+td(kg(l.live),'num')+td(kg(l.live/Math.max(1,l.qty)),'num')+td(rate==null?'—':kg(rate),'num')+td(money(amount),'num')+'</tr>';}));
  const payments=ps.length?table(['Pago','Fecha','!Aplicado'],ps.map(p=>'<tr>'+td(button('receipt',esc(p.raw),p.id,'textbtn'))+td(short(p.date))+td(money(sum(p.alloc.filter(a=>a.key===k),a=>a.cents)),'num')+'</tr>')):'<p class="callout">Todavía no se han aplicado pagos a este ticket.</p>';
- pop(i.name+' · '+i.market,details([['Fecha y hora',short(t.date)+' · '+hm(ls[0].time)],['Gallinas',qty],['Peso promedio',kg(weight/Math.max(1,qty))+' kg/gallina'],['Importe',money(billed(t))],['Saldo del ticket',money(bal)]])+lines+'<p class="sub">Nombre en la balanza: '+esc(t.raw)+'. Si termina en «Pieza», el total se calcula por gallina entera; el precio por kilo es equivalente al peso registrado.</p><h3 class="sectitle">Pagos aplicados</h3>'+payments+'<div class="flow">'+button('ticket-bill','Ver boleta de venta',k,'btn')+button('assign','Editar cliente o mercado',k,'btn')+(bal>0?button('pay','Registrar pago',k,'btn primary'):'')+'</div>','Ticket '+ticketRef(t));
+ pop(i.name+' · '+i.market,details([['Fecha y hora',short(t.date)+' · '+hm(ls[0].time)],['Gallinas',qty],['Peso promedio',kg(weight/Math.max(1,qty))+' kg/gallina'],['Importe',money(billed(t))],['Saldo del ticket',money(bal)]])+lines+returnBlock((S.returns||[]).filter(r=>r.target===k))+'<p class="sub">Nombre en la balanza: '+esc(t.raw)+'. Si termina en «Pieza», el total se calcula por gallina entera; el precio por kilo es equivalente al peso registrado.</p><h3 class="sectitle">Pagos aplicados</h3>'+payments+'<div class="flow">'+button('ticket-bill','Ver boleta de venta',k,'btn')+button('assign','Editar cliente o mercado',k,'btn')+(bal>0?button('pay','Registrar pago',k,'btn primary'):'')+'</div>','Ticket '+ticketRef(t));
 }
 function openClient(key){const t=S.tickets.find(t=>keyWho(t)===key);if(t)showAccount(t);}
 function openAssign(k){
@@ -84,14 +84,17 @@ function previewImport(){
  const input=importData(),box=$('#importSummary'),s=structuredClone(S);try{
  const {added,dups,updated}=merge(s,input);let facts=[],warn='';
  if(input.tickets){
- const ls=input.tickets.flatMap(t=>t.lines),liveTickets=input.tickets.filter(t=>t.kind==='viva');
- const onlyLive=liveTickets.length===input.tickets.length;
- facts=[['Tipo de pesaje',onlyLive?'Gallina viva':liveTickets.length?'Gallina viva y pelada':'Gallina pelada'],['Tickets',input.tickets.length],['Gallinas',sum(ls,l=>l.qty)]];
- facts.push(['Peso promedio',kg(sum(ls,l=>l.live)/sum(ls,l=>l.qty))+' kg/gallina']);
+ const sales=input.tickets.filter(t=>!isReturn(t)),observations=input.tickets.filter(isReturn);
+ const ls=sales.flatMap(t=>t.lines),liveTickets=sales.filter(t=>t.kind==='viva');
+ const onlyLive=liveTickets.length>0&&liveTickets.length===sales.length;
+ facts=[['Tipo de pesaje',onlyLive?'Gallina viva':liveTickets.length?'Gallina viva y pelada':'Gallina pelada'],['Tickets de venta',sales.length],['Gallinas',sum(ls,l=>l.qty)]];
+ facts.push(['Peso promedio',kg(sum(ls,l=>l.live)/Math.max(1,sum(ls,l=>l.qty)))+' kg/gallina']);
  if(onlyLive)facts.push(['Jabas',sum(ls,l=>l.crates)],['Peso neto de cobro',kg(sum(ls,l=>l.live))+' kg']);
  else if(liveTickets.length)facts.push(['Peso de cobro',kg(sum(ls,l=>l.live))+' kg']);
  else facts.push(['Peso vivo / pelado',kg(sum(ls,l=>l.live))+' / '+kg(sum(ls,l=>l.net))+' kg']);
- facts.push(['Importe de venta',money(sum(input.tickets,billed))]);const u=input.tickets.filter(t=>identity(t.raw,S.aliases).market===unknown).length;if(u)warn=u+' tickets quedarán en «Por asignar». Puedes completar el mercado desde el detalle del despacho.';}
+ facts.push(['Importe de venta',money(sum(sales,billed))]);
+ if(observations.length){facts.push(['Devoluciones informativas',observations.length]);warn='Al confirmar podrás elegir el cliente y la boleta de cada devolución pendiente.';}
+ const u=sales.filter(t=>identity(t.raw,S.aliases).market===unknown).length;if(u)warn=u+' tickets quedarán en «Por asignar». Puedes completar el mercado desde el detalle del despacho.';}
  else{facts=[['Cobros',input.receipts.length],['Efectivo',money(sum(input.receipts,p=>p.cash))],['Yape',money(sum(input.receipts,p=>p.yape))],['Gastos en efectivo',money(sum(input.expenses,x=>x.amount))]];warn=input.warnings.length?'Revisa estas filas antes de confirmar. '+input.warnings.join(' '):'Los cobros entran a caja y quedan disponibles para conciliar con los tickets.';}
  box.innerHTML='<div class="linegap">'+details(facts)+'</div>'+ (warn?'<div class="notice">'+esc(warn)+'</div>':'')+`<p class="sub">${added} registros nuevos · ${dups} ya guardados${updated?' · '+updated+' con merma recuperada':''}</p><button class="btn primary" data-action="confirm-import" ${added||updated?'':'disabled'}>${added||updated?'Confirmar importación':'Archivo ya registrado'}</button>`;
  }catch(e){box.innerHTML='<p class="error">'+esc(e.message)+'</p>';}
@@ -124,16 +127,22 @@ async function action(e){
  if(a==='tab'){cashTab=k;render();return;}
  if(a==='reconcile'){cashTab='pendientes';move('caja');return;}
  if(a==='ticket'){openTicket(k);return;}if(a==='receipt'){openReceipt(k);return;}if(a==='client'){openClient(k);return;}if(a==='assign'){openAssign(k);return;}
+ if(a==='assign-return'){openReturn(k);return;}
  if(a==='pay'){newPay(k);return;}if(a==='expense'){newExpense();return;}
  if(a==='import'){openImport();return;}if(a==='choose-file'){$('#xlsxFile').click();return;}
- if(a==='confirm-import'){const input=importData();const nextDay=input.tickets?input.tickets.map(t=>t.date).sort().at(-1):pendingImport.date;await change(n=>merge(n,input),'Importación guardada.',()=>{day=nextDay;if(input.tickets&&view==='boletas'){const first=input.tickets[0];showAccount(canonTicket(first.key),true);}},nextDay,{retryImport:true});return;}
+ if(a==='confirm-import'){const input=importData();const nextDay=input.tickets?input.tickets.map(t=>t.date).sort().at(-1):pendingImport.date;await change(n=>merge(n,input),'Importación guardada.',()=>{day=nextDay;if(input.tickets){
+   const keys=new Set(input.tickets.filter(isReturn).map(t=>t.key));
+   const pending=(S.returns||[]).filter(r=>keys.has(r.key)&&!r.target);
+   if(pending.length){move('despachos');openReturn(pending[0].key,pending.slice(1).map(r=>r.key));}
+   else if(view==='boletas'){const first=input.tickets.find(t=>!isReturn(t));if(first)showAccount(canonTicket(first.key),true);}
+  }},nextDay,{retryImport:true});return;}
  if(a==='unlink'){const [pid,key]=JSON.parse(k);await change(n=>{const p=n.receipts.find(x=>x.id===pid);p.alloc=p.alloc.filter(x=>x.key!==key);},'Importe devuelto al cobro para conciliar.');return;}
  if(a==='other'){await change(n=>{const p=n.receipts.find(x=>x.id===k);if(p.alloc.length)throw Error('Desvincula primero los tickets.');p.other=!p.other;},'Clasificación de caja actualizada.');return;}
  if(a==='void'){pop('Anular este pago',`<p class="callout">Se retirarán ${esc(money(canonPay(k).cash+canonPay(k).yape))} de caja y se reabrirán los saldos aplicados.</p><div class="btnrow">${button('receipt','Volver',k,'btn')}${button('confirm-void','Confirmar anulación',k,'btn primary')}</div>`);return;}
  if(a==='confirm-void'){await change(n=>{const p=n.receipts.find(x=>x.id===k);if(p.source!=='Manual')throw Error('Solo se pueden anular pagos manuales.');p.void=true;},'Pago anulado.');return;}
  if(a==='export'){dl('Juda-respaldo-'+dtNow()+'.json',new Blob([JSON.stringify(S)],{type:'application/json'}));say('Respaldo listo para descargar.');return;}
  if(a==='restore-select'){$('#restoreFile').click();return;}
- if(a==='restore'&&restoreCandidate){let candidate=restoreCandidate;await change(n=>Object.assign(n,{weeklies:[]},structuredClone(candidate)),'Respaldo recuperado.',()=>{day=candidate.date||day;restoreCandidate=null;},candidate.date||day);return;}
+ if(a==='restore'&&restoreCandidate){let candidate=restoreCandidate;await change(n=>Object.assign(n,{weeklies:[],returns:[]},structuredClone(candidate)),'Respaldo recuperado.',()=>{day=candidate.date||day;restoreCandidate=null;},candidate.date||day);return;}
  }catch(err){errorUI(err);}
 }
 document.addEventListener('click',action);

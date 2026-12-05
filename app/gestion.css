@@ -10,3 +10,14 @@
 @media(max-width:760px){.collection-panel{grid-template-columns:1fr;gap:15px;padding:19px}.collection-copy strong{font-size:2rem}.collection-progress progress{margin:8px 0}.product-strip{gap:6px}.product-line{padding:9px 13px}.sessionbar{gap:5px}.sessionbar .connection{display:none}.session-button{padding:6px 9px;font-size:.82rem}.topline:has(.sessionbar){flex-wrap:wrap;padding:8px 0}.sessionbar .datebar{margin-left:auto}}
 
 @media(max-width:760px){nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px}.rail .navbtn{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:0;gap:4px;padding:6px 1px;font-size:.76rem}.rail .navbtn svg{display:block;width:15px;height:15px}}
+.return-notes {
+ margin: 12px 0;
+ padding: 12px 16px;
+ border-left: 3px solid var(--teal);
+ background: #f1f7f3;
+ color: #203c34;
+}
+.return-notes h3 { margin: 0 0 6px; font-size: 1rem; }
+.return-notes p { margin: 6px 0; }
+.return-notes small { color: #496457; }
+#returnList:not(:empty) { margin-bottom: 16px; }
