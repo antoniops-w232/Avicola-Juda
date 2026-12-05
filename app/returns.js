@@ -18,7 +18,7 @@ function returnCustomers(state){
  const sales=state.tickets.filter(t=>!isReturn(t));
  return getGroup(sales,t=>accountId(t,state)).map(([id,ts])=>{
   const person=identity(ts[0].raw,state.aliases);
-  const name=person.name+(id.startsWith('CONTADO|')?' · '+short(ts[0].date)+' · '+ticketRef(ts[0]):'');
+  const name=person.name+' · '+person.market+(id.startsWith('CONTADO|')?' · '+short(ts[0].date)+' · '+ticketRef(ts[0]):'');
   return {id,name,market:person.market,tickets:orderTs(ts)};
  }).sort((a,b)=>a.market.localeCompare(b.market,'es',{numeric:true})||a.name.localeCompare(b.name,'es',{numeric:true}));
 }
