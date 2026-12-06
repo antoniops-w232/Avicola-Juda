@@ -16,6 +16,45 @@ function accountId(t,s){
  const i=identity(t.raw,s.aliases);
  return /^CONTADO(?:\s+\d+)?$/i.test(i.name)?'CONTADO|'+t.key:norm(i.market)+'|'+norm(i.name);
 }
+function clientPhone(s,id){
+ const phone=s.contacts?.find(c=>c.id===id)?.phone;
+ return validClientPhone(phone)?phone:'';
+}
+function assignClientIdentity(s,t,classification){
+ const previous=accountId(t,s),raw=norm(t.raw);
+ const oldAccount=s.tickets.filter(row=>accountId(row,s)===previous);
+ const contact=s.contacts?.find(c=>c.id===previous);
+ const aliases={...s.aliases,[raw]:classification};
+ s.aliases=aliases;
+ const next=accountId(t,s);
+ if(!contact||previous===next||oldAccount.some(row=>accountId(row,s)!==next))return;
+ const oldKeys=new Set(oldAccount.map(row=>row.key));
+ if(!s.tickets.some(row=>!oldKeys.has(row.key)&&accountId(row,s)===next)&&!clientPhone(s,next))contact.id=next;
+}
+function editClientPhone(d=null){
+ const {s,ts,i}=accountContext();
+ if(accountUI.demo||!ts.length)return;
+ const id=accountId(ts[0],s),phone=clientPhone(s,id);
+ pop('Celular del cliente',`<form id="clientPhoneForm" class="form">
+  <label>Celular de WhatsApp<input name="phone" type="tel" maxlength="32" autocomplete="off" value="${esc(phone?'+'+phone:'')}" placeholder="9 dígitos para Perú" required></label>
+  <p class="sub">Para números de otro país, incluye + y el código de país.</p>
+  <div class="btnrow">
+  ${d?button('bill-share','Volver a compartir','','btn'):button('close','Cancelar','','btn')}
+  ${phone?'<button type="submit" name="remove" class="btn" formnovalidate>Quitar número</button>':''}
+  <button type="submit" class="btn primary">Guardar celular</button></div>
+ </form>`,i.name+' · '+i.market);
+ $('#clientPhoneForm').addEventListener('submit',async event=>{
+  event.preventDefault();
+  const remove=event.submitter?.name==='remove';
+  const value=remove?'':normalizeClientPhone(event.currentTarget.elements.phone.value);
+  if(!remove&&!value){errorUI(Error('Ingresa un celular peruano de 9 dígitos que empiece con 9 o un número internacional con +.'));return;}
+  await change(next=>{
+   if(!next.tickets.some(t=>accountId(t,next)===id))throw Error('La cuenta del cliente cambió. Vuelve a abrirla.');
+   next.contacts=(next.contacts||[]).filter(c=>c.id!==id);
+   if(value)next.contacts.push({id,phone:value});
+  },remove?'Celular retirado.':'Celular guardado.',d?()=>{shareDialog(d).catch(errorUI);}:undefined);
+ });
+}
 function accountContext(){
  const s=accountState(),groups=getGroup(s.tickets,t=>accountId(t,s)).sort((a,b)=>a[0].localeCompare(b[0],'es'));
  if(!groups.some(([k])=>k===accountUI.client))accountUI.client=(groups.find(([k])=>k==='PERLA|CLIENTE DE PRUEBA')||groups[0]||[''])[0];
@@ -34,7 +73,7 @@ function makeDoc(ctx,ts,weekly=null){
  const movements=ledgerRows({s,ts:ordered,keys});
  const lines=ordered.flatMap(t=>t.lines.map(l=>{const piece=isPieceTicket(t),amount=lineCharge(l,t);return {...l,date:t.date,no:t.no,kind:t.kind||'pelada',piece,amount,avgWeight:l.qty?l.live/l.qty:0,priceKg:piece?perKilo(amount,l.live):l.price};}));
  const total=sum(lines,l=>l.amount),paidRaw=sum(movements,m=>m.payment);
- return {demo:accountUI.demo,weekly:!!weekly,code:weekly?.id||codeOf(ordered[0]),name:weekly?.name||ctx.i.name,market:weekly?.market||ctx.i.market,start:weekly?.start||ordered[0].date,end:weekly?.end||ordered.at(-1).date,created:weekly?.created||ordered[0].date,returns:(s.returns||[]).filter(r=>keys.has(r.target)),lines,movements,total,paid:paidRaw,credit:Math.max(0,paidRaw-total),balance:Math.max(0,total-paidRaw),count:ordered.length,keys:[...keys],qty:sum(lines,l=>l.qty),weight:sum(lines,l=>l.live),average:sum(lines,l=>l.live)/Math.max(1,sum(lines,l=>l.qty))};
+ return {demo:accountUI.demo,clientId:accountId(ordered[0],s),weekly:!!weekly,code:weekly?.id||codeOf(ordered[0]),name:weekly?.name||ctx.i.name,market:weekly?.market||ctx.i.market,start:weekly?.start||ordered[0].date,end:weekly?.end||ordered.at(-1).date,created:weekly?.created||ordered[0].date,returns:(s.returns||[]).filter(r=>keys.has(r.target)),lines,movements,total,paid:paidRaw,credit:Math.max(0,paidRaw-total),balance:Math.max(0,total-paidRaw),count:ordered.length,keys:[...keys],qty:sum(lines,l=>l.qty),weight:sum(lines,l=>l.live),average:sum(lines,l=>l.live)/Math.max(1,sum(lines,l=>l.qty))};
 }
 function selectedDoc(ctx){
  const draft=accountUI.draft;
@@ -98,13 +137,15 @@ function paper(d){
  return `<article class="boleta"><div class="paperhead"><div class="paperbrand"><span class="logoprint">J</span><div><b>Avícola Judá</b><small>E.I.R.L.</small></div></div><span class="paperstate">${statusTag(d)}</span></div><div class="doctitle"><small>${d.demo?'MUESTRA · ':''}CONTROL INTERNO</small><h2>${d.weekly?'Boleta semanal':'Boleta de venta'}</h2><div class="doccode">${esc(d.code)}</div></div><div class="paperwho"><div><small>Cliente / mercado</small><b>${esc(d.name)} · ${esc(d.market)}</b></div><div><small>${d.weekly?'Periodo de despachos':'Fecha del despacho'}</small><b>${short(d.start)}${d.weekly?' – '+short(d.end):''}</b></div></div><div class="paper-movements">${movementTable(d.movements)}</div><div class="totalslip">${cashRow('Gallinas',d.qty)}${cashRow('Peso promedio',kg(d.average)+' kg/gallina')}${cashRow('Importe de venta',money(d.total))}${cashRow('Abonos aplicados',money(d.paid))}${d.credit?cashRow('Saldo a favor',money(d.credit)):''}<div class="finalbalance"><span>Saldo por pagar</span><strong>${money(d.balance)}</strong></div></div>${pieceSummary(d)?'<div class="piecebox"><small>Precio equivalente por kilo</small><strong>'+esc(pieceSummary(d))+'</strong></div>':''}<details open class="weight-detail"><summary>Detalle de pesajes y precios</summary><div class="paperlines">${table(['Fecha / ticket',...layout.columns.map(h=>'!'+h)],rows)}</div><div class="paperfootnote">${esc(layout.note)} ${d.qty} gallinas · ${d.count} ${d.count===1?'despacho':'despachos'}.</div>${missingMerma(d)?'<p class="notice">Falta la merma en algún pesaje. Puedes recuperarla importando el reporte original.</p>':''}</details>${returnBlock(d.returns||[])}<div class="paperlegal">${d.demo?'Datos de ejemplo · ':''}Documento de control interno · Prototipo sin emisión SUNAT.</div></article>`;
 }
 function receiptTools(d){
- return '<div class="docactions">'+button('bill-pdf',ic('backup')+'Descargar PDF','','btn')+button('bill-share','WhatsApp','','btn primary')+'</div>';
+ return '<div class="docactions">'+button('bill-pdf',ic('backup')+'Descargar PDF','','btn')+button('bill-share','Enviar por WhatsApp','','btn primary')+'</div>';
 }
 function accountPage(){
  const ctx=accountContext();if(!ctx.ts.length)return panel('Cuenta del cliente',emptyMsg('Importa un reporte de pesaje para consultar las cuentas.'));
  const full=makeDoc(ctx,ctx.ts),d=selectedDoc(ctx);
+ const phone=clientPhone(ctx.s,accountUI.client);
+ const phoneButton=accountUI.demo?'':button('client-phone',phone?'Editar celular':'Agregar celular','','btn small');
  const opts=ctx.groups.map(([k,ts])=>{const c=identity(ts[0].raw,ctx.s.aliases);return opt(k,c.name+' · '+c.market+(k.startsWith('CONTADO|')?' · #'+ts[0].no:''),k===accountUI.client);}).join('');
- return `<div class="bookbar"><label>Cliente y mercado<select id="accountPick">${opts}</select></label><div class="btnrow">${button('account-mode',accountUI.demo?'Volver a mis cuentas':'Ver ejemplo semanal','','btn small')}${button('weekly','Armar boleta semanal','','btn primary')}</div></div>${accountUI.demo?'<div class="demo-strip">Estás viendo un ejemplo de Cliente de prueba. Los abonos y despachos de esta vista son de prueba.</div>':''}<div class="accountstats"><div class="acctstat feature"><small>Saldo pendiente</small><b>${money(full.balance)}</b>${full.credit?'<small>A favor: '+money(full.credit)+'</small>':''}</div><div class="acctstat"><small>Total vendido</small><b>${money(full.total)}</b></div><div class="acctstat"><small>Peso promedio</small><b>${kg(full.average)} kg/ave</b></div><div class="acctstat"><small>Total abonado</small><b>${money(full.paid)}</b></div></div><div class="booklayout"><section class="bookmain"><div class="bookhead"><div><small>Cuenta corriente</small><h2>${esc(ctx.i.name)}</h2><p>Mercado ${esc(ctx.i.market)}</p></div>${button('account-pay','Registrar abono','','btn small')}</div><div class="booktabs">${button('book-tab','Movimientos','mov',accountUI.section==='mov'?'booktab active':'booktab')}${button('book-tab','Historial de boletas','docs',accountUI.section==='docs'?'booktab active':'booktab')}</div>${accountUI.section==='mov'?movementTable(ledgerRows(ctx),true):historyTable(ctx)}${returnBlock(full.returns)}<p class="bookhint">${accountUI.section==='mov'?'El saldo acumula las ventas y descuenta los abonos aplicados en cada fecha.':'Cada venta tiene su boleta. Una boleta semanal agrupa las ventas elegidas y conserva sus importes originales.'}</p></section><section class="bookpreview"><div class="previewheading"><h2>Vista de la boleta</h2>${button('bill-expand','Ampliar','','textbtn')}</div>${paper(d)}${receiptTools(d)}</section></div>`;
+ return `<div class="bookbar"><label>Cliente y mercado<select id="accountPick">${opts}</select></label><div class="btnrow">${button('account-mode',accountUI.demo?'Volver a mis cuentas':'Ver ejemplo semanal','','btn small')}${button('weekly','Armar boleta semanal','','btn primary')}</div></div>${accountUI.demo?'<div class="demo-strip">Estás viendo un ejemplo de Cliente de prueba. Los abonos y despachos de esta vista son de prueba.</div>':''}<div class="accountstats"><div class="acctstat feature"><small>Saldo pendiente</small><b>${money(full.balance)}</b>${full.credit?'<small>A favor: '+money(full.credit)+'</small>':''}</div><div class="acctstat"><small>Total vendido</small><b>${money(full.total)}</b></div><div class="acctstat"><small>Peso promedio</small><b>${kg(full.average)} kg/ave</b></div><div class="acctstat"><small>Total abonado</small><b>${money(full.paid)}</b></div></div><div class="booklayout"><section class="bookmain"><div class="bookhead"><div><small>Cuenta corriente</small><h2>${esc(ctx.i.name)}</h2><p>Mercado ${esc(ctx.i.market)}</p>${phone?'<p>WhatsApp +'+esc(phone)+'</p>':''}</div><div class="btnrow">${phoneButton}${button('account-pay','Registrar abono','','btn small')}</div></div><div class="booktabs">${button('book-tab','Movimientos','mov',accountUI.section==='mov'?'booktab active':'booktab')}${button('book-tab','Historial de boletas','docs',accountUI.section==='docs'?'booktab active':'booktab')}</div>${accountUI.section==='mov'?movementTable(ledgerRows(ctx),true):historyTable(ctx)}${returnBlock(full.returns)}<p class="bookhint">${accountUI.section==='mov'?'El saldo acumula las ventas y descuenta los abonos aplicados en cada fecha.':'Cada venta tiene su boleta. Una boleta semanal agrupa las ventas elegidas y conserva sus importes originales.'}</p></section><section class="bookpreview"><div class="previewheading"><h2>Vista de la boleta</h2>${button('bill-expand','Ampliar','','textbtn')}</div>${paper(d)}${receiptTools(d)}</section></div>`;
 }
 function showAccount(t,showSale=false){
  if(dialog.open)dialog.close();accountUI.demo=false;accountUI.client=accountId(t,S);accountUI.draft=null;accountUI.document=showSale?saleId(t):'';accountUI.section=showSale?'docs':'mov';move('boletas');
@@ -157,6 +198,7 @@ document.addEventListener('click',async e=>{
  if(a==='book-tab'){accountUI.section=k;render();return;}
  if(a==='ticket-bill'){showAccount(canonTicket(k),true);return;}
  if(a==='see-doc'){accountUI.document=k;accountUI.draft=null;const d=selectedDoc(accountContext());render();if(matchMedia('(max-width:1100px)').matches)pop(d.weekly?'Boleta semanal':'Boleta de venta',paper(d)+receiptTools(d),'Vista del cliente');return;}
+ if(a==='client-phone'){editClientPhone();return;}
  if(a==='weekly'){showWeekly();return;}if(a==='account-pay'){accountPay();return;}
  if(a==='bill-expand'){const d=selectedDoc(accountContext());pop(d.weekly?'Boleta semanal':'Boleta de venta',paper(d)+receiptTools(d),'Vista del cliente');return;}
  if(a==='bill-pdf'||a==='bill-share'){

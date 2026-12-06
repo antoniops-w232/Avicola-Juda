@@ -122,30 +122,39 @@ async function billImages(d){
  })));
 }
 let shareReady=null;
+const whatsappLink=(phone,caption)=>'https://wa.me/'+phone+'?text='+encodeURIComponent(caption);
 function shareDialog(d){
  const caption=shareCaption(d);
- return Promise.all([billFile(d,false,true),billImages(d).catch(()=>[])]).then(([file,images])=>{
-  const payload={files:[file],title:docType(d)+' '+d.code,text:caption};
+ return Promise.all([billFile(d,false,true).catch(()=>null),billImages(d).catch(()=>[])]).then(([file,images])=>{
+  const payload={files:file?[file]:[],title:docType(d)+' '+d.code,text:caption};
   let native=false;
-  try{native=!!navigator.share&&!!navigator.canShare?.(payload);}catch{}
-  shareReady={file,payload,images};
+  try{native=!!file&&!!navigator.share&&!!navigator.canShare?.(payload);}catch{}
+  shareReady={file,payload,images,d};
+  const phone=d.demo?'':clientPhone(S,d.clientId);
+  const contact=d.demo?'':'<div class="btnrow share-contact">'+
+   (phone?'<span>WhatsApp +'+esc(phone)+'</span>':'<span>Celular sin registrar</span>')+
+   button('share-client-phone',phone?'Editar celular':'Agregar celular','','textbtn')+'</div>';
+  const url=esc(whatsappLink(phone,caption));
+  const direct=phone?'<a class="btn primary" href="'+url+'" target="_blank" rel="noopener noreferrer">Abrir chat del cliente</a>':'';
   const preview=esc(caption).replace(/\*([^*\n]+)\*/g,'<strong>$1</strong>');
   const badge='<span class="filemark" aria-hidden="true">PDF</span>';
-  const attached='<div class="share-document">'+badge+'<div><b>'+esc(docType(d)+' '+d.code)+'</b><small>Documento PDF</small></div></div>';
-  const nativeButton=native?button('native-file','Compartir mensaje y PDF','','btn primary'):'';
+  const attached=file?'<div class="share-document">'+badge+'<div><b>'+esc(docType(d)+' '+d.code)+'</b><small>Documento PDF</small></div></div>':'';
+  const nativeButton=native?button('native-file','Compartir mensaje y PDF','','btn'):'';
   const imageButton=button('share-image','Compartir como imagen','','btn');
   const imageDownload=button('image-download','Descargar imagen','','btn');
-  const web='<a class="btn '+(native?'':'primary')+'" data-action="share-web" href="https://wa.me/?text='+encodeURIComponent(caption)+'" target="_blank" rel="noopener noreferrer">Descargar PDF y abrir WhatsApp</a>';
-  const hint=native?'Elige WhatsApp y el chat del cliente. Si solo aparece el documento, puedes copiar el mensaje.':'Se descargará la boleta y se abrirá el mensaje. En el chat del cliente, adjunta el PDF descargado.';
-  pop('Enviar boleta por WhatsApp','<div class="share-message">'+preview+'</div>'+attached+'<div class="share-buttons">'+nativeButton+web+imageButton+imageDownload+'</div><p class="sub share-hint">'+hint+'</p><div class="share-links">'+button('copy-caption','Copiar mensaje','','textbtn')+button('share-download','Descargar solo el PDF','','textbtn')+'</div><p class="share-status sub" role="status"></p>',d.name+' · '+d.market);
+  const web=file?'<a class="btn '+(phone||native?'':'primary')+'" data-action="share-web" href="'+url+'" target="_blank" rel="noopener noreferrer">Descargar PDF y abrir WhatsApp</a>':'';
+  const hint=phone?'El mensaje queda listo en el chat del cliente. Pulsa Enviar en WhatsApp. Puedes adjuntar el PDF o la imagen desde el chat.':
+   'Agrega el celular para abrir el chat del cliente con el mensaje listo.';
+  pop('Enviar boleta por WhatsApp',contact+'<div class="share-message">'+preview+'</div>'+attached+'<div class="share-buttons">'+direct+web+nativeButton+imageButton+imageDownload+'</div><p class="sub share-hint">'+hint+'</p><div class="share-links">'+button('copy-caption','Copiar mensaje','','textbtn')+(file?button('share-download','Descargar solo el PDF','','textbtn'):'')+'</div><p class="share-status sub" role="status"></p>',d.name+' · '+d.market);
  });
 }
 document.addEventListener('click',async e=>{
  const action=e.target.closest('[data-action]')?.dataset.action;
- if(!shareReady||!['share-download','share-web','native-file','copy-caption','share-image','image-download'].includes(action))return;
- const {file,payload,images}=shareReady;
+ if(!shareReady||!['share-client-phone','share-download','share-web','native-file','copy-caption','share-image','image-download'].includes(action))return;
+ const {file,payload,images,d}=shareReady;
+ if(action==='share-client-phone'){editClientPhone(d);return;}
  const status=document.querySelector('.share-status');
- if(action==='share-download'||action==='share-web'){dl(file.name,file);return;}
+ if(action==='share-download'||action==='share-web'){if(file)dl(file.name,file);return;}
  if(action==='image-download'){
   if(!images.length){status.textContent='No se pudo crear la imagen. Vuelve a abrir la boleta.';return;}
   for(const image of images)dl(image.name,image);

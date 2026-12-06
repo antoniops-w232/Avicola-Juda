@@ -11,6 +11,12 @@ function checkBackup(b){
  const array=x=>Array.isArray(x),int=x=>Number.isSafeInteger(x)&&x>=0,str=x=>typeof x==='string',validDay=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&dateCell(d)===d;
  if(!b||b.version!==1||!array(b.tickets)||!array(b.receipts)||!array(b.expenses)||!array(b.notes)||!b.aliases||typeof b.aliases!=='object'||array(b.aliases))throw Error('Formato de respaldo no reconocido.');
  bookBackupCheck(b);
+ const contacts=b.contacts??[],contactIds=new Set();
+ if(!array(contacts))throw Error('El respaldo contiene celulares de clientes inválidos.');
+ for(const contact of contacts){
+  if(!contact||!str(contact.id)||!contact.id||contactIds.has(contact.id)||!validClientPhone(contact.phone))throw Error('El respaldo contiene celulares de clientes inválidos.');
+  contactIds.add(contact.id);
+ }
  if(!validDay(b.date)||(b.weeklies||[]).some(w=>![w.created,w.start,w.end].every(validDay)))throw Error('Revisa la fecha de la jornada o de la boleta.');
  for(const row of [...b.expenses,...b.receipts,...b.notes]){
   if(row.row!=null&&!int(row.row)||row.time&&(!str(row.time)||!timeCell(row.time)))throw Error('Fila u hora inválida.');

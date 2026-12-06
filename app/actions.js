@@ -108,7 +108,7 @@ function scopedForm(f){return Object.fromEntries(new FormData(f));}
 async function submitForm(e){
  const f=e.target;if(!['payForm','expenseForm','linkForm','assignForm'].includes(f.id))return;e.preventDefault();const v=scopedForm(f),k=f.dataset.key;
  try{
- if(f.id==='assignForm'){const t=canonTicket(k),name=tidy(v.name),market=tidy(v.market);if(!name||!market)throw Error('Completa el nombre y el mercado.');await change(n=>{const match=[...new Set([...markets(),...marketAliases.map(m=>m[0]),unknown,'Contado'])].find(m=>norm(m)===norm(market));n.aliases[norm(t.raw)]={name,market:match||market};},'Clasificación guardada.');}
+ if(f.id==='assignForm'){const t=canonTicket(k),name=tidy(v.name),market=tidy(v.market);if(!name||!market)throw Error('Completa el nombre y el mercado.');await change(n=>{const match=[...new Set([...markets(),...marketAliases.map(m=>m[0]),unknown,'Contado'])].find(m=>norm(m)===norm(market));assignClientIdentity(n,t,{name,market:match||market});},'Clasificación guardada.');}
  if(f.id==='expenseForm'){let amount=inputMoney(v.amount);if(!amount||!tidy(v.desc)||!dateCell(v.date)||!timeCell(v.time))throw Error('Completa concepto, fecha, hora e importe del gasto.');await change(n=>{n.expenses.push({id:localID(),date:v.date,time:timeCell(v.time),desc:tidy(v.desc),amount});},'Gasto registrado.');}
  if(f.id==='payForm'){
  const cash=inputMoney(v.cash),yape=inputMoney(v.yape),raw=tidy(v.raw);if(!raw||cash+yape<=0||!dateCell(v.date)||!timeCell(v.time))throw Error('Completa nombre, fecha, hora y el importe recibido.');
@@ -142,7 +142,7 @@ async function action(e){
  if(a==='confirm-void'){await change(n=>{const p=n.receipts.find(x=>x.id===k);if(p.source!=='Manual')throw Error('Solo se pueden anular pagos manuales.');p.void=true;},'Pago anulado.');return;}
  if(a==='export'){dl('Juda-respaldo-'+dtNow()+'.json',new Blob([JSON.stringify(S)],{type:'application/json'}));say('Respaldo listo para descargar.');return;}
  if(a==='restore-select'){$('#restoreFile').click();return;}
- if(a==='restore'&&restoreCandidate){let candidate=restoreCandidate;await change(n=>Object.assign(n,{weeklies:[],returns:[]},structuredClone(candidate)),'Respaldo recuperado.',()=>{day=candidate.date||day;restoreCandidate=null;},candidate.date||day);return;}
+ if(a==='restore'&&restoreCandidate){let candidate=restoreCandidate;await change(n=>Object.assign(n,{weeklies:[],returns:[],contacts:[]},structuredClone(candidate)),'Respaldo recuperado.',()=>{day=candidate.date||day;restoreCandidate=null;},candidate.date||day);return;}
  }catch(err){errorUI(err);}
 }
 document.addEventListener('click',action);

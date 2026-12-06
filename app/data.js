@@ -204,7 +204,18 @@ function paid(state,key){
 const left=(state,t)=>Math.max(0,billed(t)-paid(state,t.key));
 const free=p=>p.cash+p.yape-sum(p.alloc,a=>a.cents);
 const isReturn=t=>/(?:^|\s)ANA\s+DEV\.?(?=$|[\s,;:/()-])/.test(norm(t.raw));
-function empty(){return {version:1,revision:0,tickets:[],returns:[],receipts:[],expenses:[],notes:[],aliases:{},date:'2026-11-06'};}
+function validClientPhone(value){
+ return typeof value==='string' && (value.startsWith('51')?/^519\d{8}$/:/^[1-9]\d{7,14}$/).test(value);
+}
+function normalizeClientPhone(value){
+ const input=value.trim();
+ if(!/^\+?[\d ().-]+$/.test(input))return '';
+ let digits=input.replace(/\D/g,'');
+ if(!input.startsWith('+') && /^9\d{8}$/.test(digits))digits='51'+digits;
+ else if(!input.startsWith('+') && !digits.startsWith('51'))return '';
+ return validClientPhone(digits)?digits:'';
+}
+function empty(){return {version:1,revision:0,tickets:[],returns:[],contacts:[],receipts:[],expenses:[],notes:[],aliases:{},date:'2026-11-06'};}
 function mergeRows(existing,incoming,id,match) {
  const known=new Map(existing.map(v=>[v[id],v]));let added=0,dups=0;
  for(const row of incoming){
