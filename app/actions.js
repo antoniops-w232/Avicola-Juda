@@ -56,7 +56,7 @@ function openReceipt(id){
 }
 function openImport(){
  pendingImport=null;chosenFile='';
- pop('Importar Excel',`<p class="callout">Selecciona el reporte de gallina viva, el de gallina pelada o tu cuaderno de pagos. En los archivos de pagos se propone el último cuadro. Revisa sus columnas y totales antes de guardar.</p><div id="drop" class="filearea">${ic('upload')}<strong>Arrastra tu archivo Excel aquí</strong><small>Excel o CSV de la balanza o de caja</small><button class="btn primary" data-action="choose-file">Elegir archivo</button><input type="file" id="xlsxFile" hidden accept=".xlsx,.xlsm,.xls,.xlsb,.csv"></div><div id="importResult" aria-live="polite"></div>`,'Importación de datos');
+ pop('Importar Excel',`<p class="callout">Puedes cargar varias veces el Excel acumulado de gallina viva, gallina pelada o caja. Revisa los registros nuevos antes de confirmar.</p><div id="drop" class="filearea">${ic('upload')}<strong>Arrastra tu archivo Excel aquí</strong><small>Excel o CSV de la balanza o de caja</small><button class="btn primary" data-action="choose-file">Elegir archivo</button><input type="file" id="xlsxFile" hidden accept=".xlsx,.xlsm,.xls,.xlsb,.csv"></div><div id="importResult" aria-live="polite"></div>`,'Importación de datos');
 }
 async function loadFile(file){
  if(!file)return;const result=$('#importResult');if(!result)return;chosenFile=file.name;pendingImport=null;result.innerHTML='<p class="sub">Leyendo '+esc(file.name)+'…</p>';const token=localID();result.dataset.token=token;
@@ -81,22 +81,29 @@ function importData(){
  return pendingImport.input;
 }
 function previewImport(){
- const input=importData(),box=$('#importSummary'),s=structuredClone(S);try{
- const {added,dups,updated}=merge(s,input);let facts=[],warn='';
- if(input.tickets){
- const sales=input.tickets.filter(t=>!isReturn(t)),observations=input.tickets.filter(isReturn);
- const ls=sales.flatMap(t=>t.lines),liveTickets=sales.filter(t=>t.kind==='viva');
- const onlyLive=liveTickets.length>0&&liveTickets.length===sales.length;
- facts=[['Tipo de pesaje',onlyLive?'Gallina viva':liveTickets.length?'Gallina viva y pelada':'Gallina pelada'],['Tickets de venta',sales.length],['Gallinas',sum(ls,l=>l.qty)]];
- facts.push(['Peso promedio',kg(sum(ls,l=>l.live)/Math.max(1,sum(ls,l=>l.qty)))+' kg/gallina']);
- if(onlyLive)facts.push(['Jabas',sum(ls,l=>l.crates)],['Peso neto de cobro',kg(sum(ls,l=>l.live))+' kg']);
- else if(liveTickets.length)facts.push(['Peso de cobro',kg(sum(ls,l=>l.live))+' kg']);
- else facts.push(['Peso vivo / pelado',kg(sum(ls,l=>l.live))+' / '+kg(sum(ls,l=>l.net))+' kg']);
- facts.push(['Importe de venta',money(sum(sales,billed))]);
- if(observations.length){facts.push(['Devoluciones informativas',observations.length]);warn='Al confirmar podrás elegir el cliente y la boleta de cada devolución pendiente.';}
- const u=sales.filter(t=>identity(t.raw,S.aliases).market===unknown).length;if(u)warn=u+' tickets quedarán en «Por asignar». Puedes completar el mercado desde el detalle del despacho.';}
- else{facts=[['Cobros',input.receipts.length],['Efectivo',money(sum(input.receipts,p=>p.cash))],['Yape',money(sum(input.receipts,p=>p.yape))],['Gastos en efectivo',money(sum(input.expenses,x=>x.amount))]];warn=input.warnings.length?'Revisa estas filas antes de confirmar. '+input.warnings.join(' '):'Los cobros entran a caja y quedan disponibles para conciliar con los tickets.';}
- box.innerHTML='<div class="linegap">'+details(facts)+'</div>'+ (warn?'<div class="notice">'+esc(warn)+'</div>':'')+`<p class="sub">${added} registros nuevos · ${dups} ya guardados${updated?' · '+updated+' con merma recuperada':''}</p><button class="btn primary" data-action="confirm-import" ${added||updated?'':'disabled'}>${added||updated?'Confirmar importación':'Archivo ya registrado'}</button>`;
+ const box=$('#importSummary');
+ try{
+  const input=importData(),s=structuredClone(S);
+  const {added,dups,conflicts,newRows}=merge(s,input);
+  let facts,warn='',examples='';
+  if(input.tickets){
+   const sales=newRows.tickets.filter(t=>!isReturn(t));
+   const lines=sales.flatMap(t=>t.lines);
+   facts=[['Pedidos nuevos · vivo',sales.filter(t=>t.kind==='viva').length],
+    ['Pedidos nuevos · pelado',sales.filter(t=>t.kind!=='viva').length],
+    ['Devoluciones nuevas',newRows.tickets.length-sales.length],
+    ['Gallinas de pedidos nuevos',sum(lines,l=>l.qty)],['Importe de ventas nuevas',money(sum(sales,billed))]];
+  }else{
+   facts=[['Cobros nuevos',newRows.receipts.length],['Efectivo nuevo',money(sum(newRows.receipts,p=>p.cash))],
+    ['Yape nuevo',money(sum(newRows.receipts,p=>p.yape))],['Gastos nuevos',money(sum(newRows.expenses,x=>x.amount))],
+    ['Notas nuevas',newRows.notes.length]];
+   warn=(input.warnings||[]).join(' ');
+   const receipts=newRows.receipts.slice(0,5);
+   if(receipts.length)examples=table(['Primeros cobros nuevos','Fecha','!Efectivo','!Yape'],receipts.map(r=>'<tr>'+td(esc(r.raw))+td(short(r.date))+td(money(r.cash),'num')+td(money(r.yape),'num')+'</tr>'));
+  }
+  const conflictNotice=conflicts.length?'<div class="notice"><strong>Registros con diferencias pendientes de revisar</strong><p>Se conserva el registro guardado. Revisa estas filas o tickets en el Excel.</p><ul>'+conflicts.slice(0,5).map(v=>'<li>'+esc(v)+'</li>').join('')+'</ul></div>':'';
+  box.innerHTML='<div class="linegap">'+details(facts)+'</div>'+examples+(warn?'<div class="notice">'+esc(warn)+'</div>':'')+conflictNotice+
+   `<p class="sub">${added} registros nuevos · ${dups} ya guardados${conflicts.length?' · '+conflicts.length+' por revisar':''}</p><button class="btn primary" data-action="confirm-import" ${added?'':'disabled'}>${added?'Agregar registros nuevos':'Sin registros nuevos'}</button>`;
  }catch(e){box.innerHTML='<p class="error">'+esc(e.message)+'</p>';}
 }
 function dl(name,blob){const a=document.createElement('a');const url=URL.createObjectURL(blob);a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);}
@@ -130,12 +137,21 @@ async function action(e){
  if(a==='assign-return'){openReturn(k);return;}
  if(a==='pay'){newPay(k);return;}if(a==='expense'){newExpense();return;}
  if(a==='import'){openImport();return;}if(a==='choose-file'){$('#xlsxFile').click();return;}
- if(a==='confirm-import'){const input=importData();const nextDay=input.tickets?input.tickets.map(t=>t.date).sort().at(-1):pendingImport.date;await change(n=>merge(n,input),'Importación guardada.',()=>{day=nextDay;if(input.tickets){
-   const keys=new Set(input.tickets.filter(isReturn).map(t=>t.key));
-   const pending=(S.returns||[]).filter(r=>keys.has(r.key)&&!r.target);
-   if(pending.length){move('despachos');openReturn(pending[0].key,pending.slice(1).map(r=>r.key));}
-   else if(view==='boletas'){const first=input.tickets.find(t=>!isReturn(t));if(first)showAccount(canonTicket(first.key),true);}
-  }},nextDay,{retryImport:true});return;}
+ if(a==='confirm-import'){
+  const input=importData();
+  const nextDay=input.tickets?input.tickets.map(t=>t.date).sort().at(-1):pendingImport.date;
+  let summary;
+  const message=()=>summary.added+' registros nuevos guardados.'+(summary.conflicts.length?' '+summary.conflicts.length+' con diferencias por revisar.':'');
+  await change(n=>summary=merge(n,input),message,()=>{
+   if(!summary.added)return;
+   day=nextDay;
+   const tickets=summary.newRows.tickets;
+   const returns=tickets.filter(isReturn);
+   if(returns.length){move('despachos');openReturn(returns[0].key,returns.slice(1).map(r=>r.key));}
+   else if(tickets.length&&view==='boletas')showAccount(canonTicket(tickets[0].key),true);
+  },nextDay,{retryImport:true});
+  return;
+ }
  if(a==='unlink'){const [pid,key]=JSON.parse(k);await change(n=>{const p=n.receipts.find(x=>x.id===pid);p.alloc=p.alloc.filter(x=>x.key!==key);},'Importe devuelto al cobro para conciliar.');return;}
  if(a==='other'){await change(n=>{const p=n.receipts.find(x=>x.id===k);if(p.alloc.length)throw Error('Desvincula primero los tickets.');p.other=!p.other;},'Clasificación de caja actualizada.');return;}
  if(a==='void'){pop('Anular este pago',`<p class="callout">Se retirarán ${esc(money(canonPay(k).cash+canonPay(k).yape))} de caja y se reabrirán los saldos aplicados.</p><div class="btnrow">${button('receipt','Volver',k,'btn')}${button('confirm-void','Confirmar anulación',k,'btn primary')}</div>`);return;}

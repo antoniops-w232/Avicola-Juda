@@ -47,7 +47,7 @@ function renderPaymentMap(){
  const labels={name:'Cliente',cash:'Efectivo',yape:'Yape',amount:'Monto del pago',method:'Forma de pago',date:'Fecha',time:'Hora',desc:'Concepto de gasto',expense:'Importe del gasto'};
  const opts=row.a.map((v,i)=>tidy(v)?[i,v]:null).filter(Boolean);
  const fields=Object.entries(labels).map(([k,t])=>'<label>'+t+'<select data-pay-col="'+k+'">'+opt('-1','Sin asignar',block.cols[k]<0)+opts.map(([i,v])=>opt(i,tidy(v),block.cols[k]===i)).join('')+'</select></label>').join('');
- $('#importResult').innerHTML='<h3 class="sectitle">'+esc(chosenFile)+'</h3><p class="callout">Cuadro de pagos · '+esc(sheet.name)+' · fila '+row.n+'</p><details '+(block.manual?'open':'')+'><summary>Revisar hoja y columnas</summary><div class="form"><label>Hoja<select id="paySheet">'+sheets.map((s,i)=>opt(i,s.name,i===block.si)).join('')+'</select></label><label>Fila de encabezados<input type="number" min="1" id="payHeader" value="'+row.n+'"></label>'+fields+'</div></details><div class="form"><label>Fecha para filas sin fecha<input type="date" id="payFallback" value="'+esc(block.date)+'"></label><label>Medio para montos sin forma de pago<select id="payDefault">'+opt('','Seleccionar')+opt('EFECTIVO','Efectivo',block.method==='EFECTIVO')+opt('YAPE','Yape',block.method==='YAPE')+'</select></label></div><div id="importSummary"></div>';
+ $('#importResult').innerHTML='<h3 class="sectitle">'+esc(chosenFile)+'</h3><p class="callout">Cuadro de pagos · '+esc(sheet.name)+' · fila '+row.n+'</p><details '+(block.manual?'open':'')+'><summary>Revisar hoja y columnas</summary><div class="form"><label>Hoja<select id="paySheet">'+sheets.map((s,i)=>opt(i,s.name,i===block.si)).join('')+'</select></label><label>Fila de encabezados<input type="number" min="1" id="payHeader" value="'+row.n+'"></label>'+fields+'</div></details><div class="form"><label>Jornada de caja para filas sin fecha<input type="date" id="payFallback" value="'+esc(block.date)+'"></label><label>Medio para montos sin forma de pago<select id="payDefault">'+opt('','Seleccionar')+opt('EFECTIVO','Efectivo',block.method==='EFECTIVO')+opt('YAPE','Yape',block.method==='YAPE')+'</select></label></div><div id="importSummary"></div>';
  refreshPaymentPreview();
 }
 function parsePaymentBlock(sheet,block){
@@ -93,8 +93,6 @@ function refreshPaymentPreview(){
   const data=parsePaymentBlock(p.sheets[p.block.si],p.block);p.input=data;
   p.date=[...data.receipts,...data.expenses,...data.notes].map(r=>r.date).sort().at(-1);
   previewImport();
-  const examples=data.receipts.slice(0,5);
-  if(examples.length)box.insertAdjacentHTML('afterbegin',table(['Primeros cobros','Fecha','!Efectivo','!Yape'],examples.map(r=>'<tr>'+td(esc(r.raw))+td(short(r.date))+td(money(r.cash),'num')+td(money(r.yape),'num')+'</tr>')));
  }catch(e){box.innerHTML='<p class="error">'+esc(e.message)+'</p>';}
 }
 document.addEventListener('change',e=>{

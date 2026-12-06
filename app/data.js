@@ -99,7 +99,7 @@ function reportSheet(sheet) {
  }
  const weightKeys=isLive?['gross','tare','crates','price']:['net'];
  for(const k of ['ticket','client','date','item','qty','live','total','time',...weightKeys]) if(cols[k]<0) throw Error('Faltan columnas del reporte de pesaje. Revisa los encabezados originales del Excel.');
- const tickets=[], seen=new Set();let current=null;let footer=null;
+ const tickets=[];let current=null;let footer=null;
  const checks=(row, lines, desc)=>{
   for(const k of ['qty','live','total',...(isLive?['gross','tare','crates']:['net'])]){
    const val=k==='total'?cent(row[cols[k]]):numberOf(row[cols[k]]);
@@ -122,8 +122,8 @@ function reportSheet(sheet) {
   if(tidy(val('ticket'))){
    let no=tidy(val('ticket')),raw=tidy(val('client')),date=dateCell(val('date'),offset);
    if(!raw||!date) throw Error('Falta cliente o fecha en la fila '+n+'.');
-   const key=ticketKey(date,no,isLive?'viva':'pelada');if(seen.has(key))throw Error('Ticket repetido dentro del reporte: '+no+'.');
-   current={key,no,raw,date,lines:[]};seen.add(key);tickets.push(current);
+   const key=ticketKey(date,no,isLive?'viva':'pelada');
+   current={key,no,raw,date,lines:[]};tickets.push(current);
    if(isLive)current.kind='viva';
   }
   if(!current)throw Error('La fila '+n+' tiene un pesaje sin ticket.');
@@ -216,32 +216,82 @@ function normalizeClientPhone(value){
  return validClientPhone(digits)?digits:'';
 }
 function empty(){return {version:1,revision:0,tickets:[],returns:[],contacts:[],receipts:[],expenses:[],notes:[],aliases:{},date:'2026-11-06'};}
-function mergeRows(existing,incoming,id,match) {
- const known=new Map(existing.map(v=>[v[id],v]));let added=0,dups=0;
+function importTicketId(t){
+ const no=t.no.replace(/^0+(?=\d+$)/,'');
+ return ticketKey(t.date,no,t.kind);
+}
+function saleContents(t){
+ const lines=t.lines.slice().sort((a,b)=>a.item-b.item);
+ return JSON.stringify([norm(t.raw),lines.map(l=>[l.item,l.qty,l.live,l.net,l.price,l.amount,l.time,norm(l.product),l.gross,l.tare,l.crates])]);
+}
+
+function mergeCashRows(existing,incoming,groupKey,details,summary){
+ if(!incoming.length)return [];
+ const groups=new Map();
+ function group(row){
+  const id=groupKey(row);
+  if(!groups.has(id))groups.set(id,{saved:0,counts:new Map(),unmatched:[]});
+  return groups.get(id);
+ }
+ const ids=new Set(existing.map(row=>row.id));
+ for(const row of existing){
+  if(!row.id.startsWith('n|'))continue;
+  const g=group(row),key=details(row);
+  g.saved++;
+  g.counts.set(key,(g.counts.get(key)||0)+1);
+ }
  for(const row of incoming){
-  const prev=known.get(row[id]);if(prev){if(match(prev)!==match(row))throw Error('El registro '+row[id]+' ya existe con otros datos. Se detuvo la carga para conservar el original.');dups++;continue;}
-  existing.push(row);known.set(row[id],row);added++;
+  const g=group(row),key=details(row),count=g.counts.get(key)||0;
+  if(count){
+   g.saved--;
+   g.counts.set(key,count-1);
+   summary.dups++;
+  }else g.unmatched.push(row);
  }
- return {added,dups};
+ const added=[];
+ for(const g of groups.values()){
+  // If the export omits an old movement from this group, a different amount
+  // could be a correction. Keep these rows for the operator to review.
+  if(g.saved){
+   summary.conflicts.push(...g.unmatched.map(row=>'Caja: fila '+row.row+' · '+row.date));
+   continue;
+  }
+  for(const row of g.unmatched){
+   let id=row.id,sequence=1;
+   while(ids.has(id))id=row.id+'@'+(++sequence);
+   ids.add(id);
+   const entry={...row,id};
+   existing.push(entry);
+   added.push(entry);
+  }
+ }
+ return added;
 }
-const sigReceipt=p=>JSON.stringify([p.date,p.time,p.raw,p.cash,p.yape]);
-const sigExpense=x=>JSON.stringify([x.date,x.time,x.desc,x.amount]);
-function sameSale(t){return JSON.stringify([t.key,t.no,t.raw,t.date,t.lines.map(l=>[l.item,l.qty,l.live,l.net,l.price,l.amount,l.time,l.product,l.status,l.gross,l.tare,l.crates])]);}
-function copyMerma(target,source){
- if(sameSale(target)!==sameSale(source))return false;
- let changed=false;
- target.lines.forEach((l,i)=>{const x=source.lines[i].merma;if(l.merma==null&&x!=null){l.merma=x;changed=true;}});
- return changed;
-}
-function merge(state, input){
- const summary={added:0,dups:0};
- const add=(a,b,k,f)=>{const r=mergeRows(a,b||[],k,f);summary.added+=r.added;summary.dups+=r.dups;};
- const map=new Map([...state.tickets,...(state.returns||[])].map(t=>[t.key,t]));summary.updated=0;
+
+function merge(state,input){
+ const summary={added:0,dups:0,conflicts:[],newRows:{tickets:[],receipts:[],expenses:[],notes:[]}};
+ const map=new Map([...state.tickets,...(state.returns||[])].map(t=>[importTicketId(t),t]));
  for(const t of input.tickets||[]){
-  const prev=map.get(t.key);if(!prev){const list=isReturn(t)?(state.returns??=[]):state.tickets;list.push(t);map.set(t.key,t);summary.added++;continue;}
-  if(sameSale(prev)!==sameSale(t)||prev.lines.some((l,i)=>l.merma!=null&&t.lines[i].merma!=null&&l.merma!==t.lines[i].merma))throw Error('El ticket '+t.no+' ya existe con otros datos. Revisa el archivo.');
-  if(copyMerma(prev,t))summary.updated++;else summary.dups++;
+  const id=importTicketId(t),prev=map.get(id);
+  if(prev){
+   const oldMerma=new Map(prev.lines.map(l=>[l.item,l.merma]));
+   const mermaChanged=t.lines.some(l=>oldMerma.get(l.item)!=null&&l.merma!=null&&oldMerma.get(l.item)!==l.merma);
+   if(saleContents(prev)!==saleContents(t)||mermaChanged)
+    summary.conflicts.push((t.kind==='viva'?'Vivo':'Pelado')+' · ticket '+t.no+' · '+t.date);
+   else summary.dups++;
+   continue;
+  }
+  const target=isReturn(t)?(state.returns??=[]):state.tickets;
+  target.push(t);
+  map.set(id,t);
+  summary.newRows.tickets.push(t);
  }
- add(state.receipts,input.receipts,'id',sigReceipt);add(state.expenses,input.expenses,'id',sigExpense);add(state.notes,input.notes,'id',x=>x.text);
+ const receiptGroup=r=>JSON.stringify([r.date,r.time,norm(r.raw)]);
+ const expenseGroup=r=>JSON.stringify([r.date,r.time,norm(r.desc)]);
+ const noteGroup=r=>JSON.stringify([r.date,norm(r.text)]);
+ summary.newRows.receipts=mergeCashRows(state.receipts,input.receipts||[],receiptGroup,r=>JSON.stringify([r.cash,r.yape]),summary);
+ summary.newRows.expenses=mergeCashRows(state.expenses,input.expenses||[],expenseGroup,r=>r.amount,summary);
+ summary.newRows.notes=mergeCashRows(state.notes,input.notes||[],noteGroup,()=>'',summary);
+ summary.added=Object.values(summary.newRows).reduce((n,rows)=>n+rows.length,0);
  return summary;
 }

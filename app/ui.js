@@ -24,7 +24,7 @@ async function change(mut,ok,after,saveDay=day,{retryImport=false,resetLedger=fa
  const save=async()=>{
   const next=resetLedger?{...empty(),weeklies:[]}:structuredClone(S);
   const result=mut(next);
-  if(retryImport && result.added===0 && !result.updated)return false;
+  if(retryImport && result.added===0)return false;
   next.date=saveDay;
   await saveAtomic(next,S.revision);
   S=next;
@@ -43,7 +43,7 @@ async function change(mut,ok,after,saveDay=day,{retryImport=false,resetLedger=fa
   if(dialog.open)dialog.close();
   if(after)after();
   render();connection('Sincronizado');
-  if(ok)say(wrote?ok:'Los registros de este archivo ya estaban guardados.');
+  if(ok)say(wrote?(typeof ok==='function'?ok():ok):'No hay registros nuevos para agregar.');
  }catch(e){
   if(db){
    try{
