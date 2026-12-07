@@ -1,22 +1,24 @@
 'use strict';
 
+const manualIncreases=[20,30]; // Hundredths of a kilogram.
+
 function manualWeightText(net,live,increase){
  return 'Sin aumento: '+kg(net)+' kg · Aumento: '+kg(increase)+' kg · Con aumento: '+kg(live)+' kg';
 }
 
 function manualBillAmounts(values,piece){
- const qty=Number(values.qty);
+ const qty=Number(values.qty),increase=Number(values.increase);
  const weightPattern=/^\d+(?:[.,]\d{1,2})?$/;
  if(!/^\d+$/.test(values.qty)||!Number.isSafeInteger(qty)||qty<1||qty>99999)
   throw Error('Ingresa una cantidad de gallinas entre 1 y 99 999.');
- if([values.net,values.live,values.price].some(v=>!weightPattern.test(tidy(v))))
+ if([values.net,values.price].some(v=>!weightPattern.test(tidy(v))))
   throw Error('Ingresa los pesos y el precio con hasta dos decimales.');
- const net=cent(values.net),live=cent(values.live),price=cent(values.price);
- if(![net,live,price].every(v=>Number.isSafeInteger(v)&&v>0&&v<=99999999))
+ if(!manualIncreases.includes(increase))throw Error('Selecciona un aumento de 0.20 kg o 0.30 kg.');
+ const net=cent(values.net),live=net+increase,price=cent(values.price);
+ if(![net,price].every(v=>Number.isSafeInteger(v)&&v>0&&v<=99999999))
   throw Error('Ingresa pesos y precio mayores que cero y menores que un millón.');
- if(live<net)throw Error('El peso con aumento debe ser igual o mayor que el peso sin aumento.');
  const amount=piece?qty*price:Math.round(live*price/100);
- return {qty,net:net/100,live:live/100,merma:(live-net)/100,price:price/100,amount};
+ return {qty,net:net/100,live:live/100,merma:increase/100,price:price/100,amount};
 }
 
 function openManualBill(){
@@ -38,7 +40,7 @@ function openManualBill(){
   <div class="two"><label>Fecha de la venta<input name="date" type="date" value="${esc(day||dtNow())}" required></label>
   <label>Cantidad de gallinas<input name="qty" inputmode="numeric" maxlength="5" required></label></div>
   <div class="two"><label>Peso sin aumento (kg)<input name="net" inputmode="decimal" maxlength="10" required></label>
-  <label>Peso con aumento (kg)<input name="live" inputmode="decimal" maxlength="10" required></label></div>
+  <label>Aumento total<select name="increase" required>${opt('','Selecciona el aumento')}${manualIncreases.map(value=>opt(value,kg(value/100)+' kg')).join('')}</select></label></div>
   <label><span id="manualPriceLabel">Precio por kilo (S/)</span><input name="price" inputmode="decimal" maxlength="10" required></label>
   <div id="manualBillPreview" aria-live="polite"></div>
   ${formEnd('Guardar boleta')}
@@ -53,13 +55,13 @@ function openManualBill(){
   const piece=isPiece();
   $('#manualPriceLabel').textContent=piece?'Precio por gallina (S/)':'Precio por kilo (S/)';
   const values=scopedForm(form),preview=$('#manualBillPreview');
-  if(![values.qty,values.net,values.live,values.price].every(v=>tidy(v))){
+  if(![values.qty,values.net,values.increase,values.price].every(v=>tidy(v))){
    preview.innerHTML='';
    return;
   }
   try{
    const line=manualBillAmounts(values,piece);
-   preview.innerHTML=details([['Aumento',kg(line.merma)+' kg'],['Promedio con aumento',kg(line.live/line.qty)+' kg/gallina'],['Importe de venta',money(line.amount)]]);
+   preview.innerHTML=details([['Peso con aumento',kg(line.live)+' kg'],['Promedio con aumento',kg(line.live/line.qty)+' kg/gallina'],['Importe de venta',money(line.amount)]]);
   }catch(err){preview.textContent=err.message;}
  }
  form.addEventListener('input',update);
