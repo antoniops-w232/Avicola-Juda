@@ -19,7 +19,7 @@ const authConfig='window.JUDA_AUTH_CONFIG='+JSON.stringify({url:'https://givjzxu
 const auth=asset('auth','js',authConfig+'\n'+await read('app/auth.js'),js);
 const accessScript=asset('acceso','js',await read('app/access.js'),js);
 assets['/reportes']={body:(await read('app/reports.html')).replace('__CSS__',reportStyle).replace('__AUTH__',auth).replace('__JS__',reportScript),type:'text/html; charset=utf-8'};
-const modules=['pricing','data','payment-import','changes','ui','accounts','validate','bill-pdf','whatsapp','returns','actions','cloud'];
+const modules=['pricing','data','payment-import','changes','ui','accounts','manual-bill','validate','bill-pdf','whatsapp','returns','actions','cloud'];
 const script='const libraryFiles='+JSON.stringify(libraries)+';\n'+(await Promise.all(modules.map(m=>read('app/'+m+'.js')))).join('\n');
 const css=asset('gestion','css',(await Promise.all(['style','accounts','gestion'].map(m=>read('app/'+m+'.css')))).join('\n'),'text/css; charset=utf-8');
 const app=asset('gestion','js',script,js);

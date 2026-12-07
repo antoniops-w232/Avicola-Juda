@@ -6,11 +6,12 @@ function priceGroups(lines,key){
  const groups=new Map();
  for(const line of lines){
   const id=key(line);
-  if(!groups.has(id))groups.set(id,{...line,weight:0,qty:0,subtotal:0,adjustment:0});
+  if(!groups.has(id))groups.set(id,{...line,weight:0,qty:0,subtotal:0,adjustment:0,baseWeight:0});
   const entry=groups.get(id);
   entry.weight+=line.live;
   entry.qty+=line.qty;
   entry.subtotal+=line.amount;
+  if(line.manual)entry.baseWeight+=line.net;
   const adjustment=line.kind==='viva'?line.tare:line.merma;
   entry.adjustment=entry.adjustment==null||adjustment==null?null:entry.adjustment+adjustment;
  }
@@ -25,10 +26,12 @@ function shareCaption(d){
   return g.piece?g.qty+' × '+base+' = '+money(g.subtotal):kg(g.weight)+' kg · '+base;
  }).join(' · ');
  const equivalent=pieceSummary(d);
+ const manual=d.lines.filter(l=>l.manual);
+ const manualWeights=manual.length?manualWeightText(sum(manual,l=>l.net),sum(manual,l=>l.live),sum(manual,l=>l.merma)):'';
  return [
   '*Avícola Judá*'+(d.demo?' · Muestra':''),
   docType(d)+' '+d.code+' · '+docPeriod(d),
-  d.name+' · '+d.market,'',weightText,priceText,...(equivalent?['Equivalente por kilo: '+equivalent]:[]),
+  d.name+' · '+d.market,'',weightText,priceText,...(manualWeights?[(d.weekly?'Pesajes manuales · ':'')+manualWeights]:[]),...(equivalent?['Equivalente por kilo: '+equivalent]:[]),
   'Venta: '+money(d.total)+' · Abonado: '+money(d.paid),
   ...(d.credit?['Saldo a favor: '+money(d.credit)]:[]),
   (d.balance===0?'• *Pagado · Saldo: ':'• *Saldo por pagar: ')+money(d.balance)+'*',
@@ -42,12 +45,13 @@ function productName(l){
 }
 function drawShareBill(d,canvas){
  const {W,L,R,ink,teal,muted,pale,gold,white,text,rect,hr,newPage}=canvas;
- const rows=priceGroups(d.lines,l=>JSON.stringify([l.date,productName(l),l.price,l.piece]));
+ const rows=priceGroups(d.lines,l=>JSON.stringify([l.date,productName(l),l.price,l.piece,l.manual]));
  const entries=[...rows.map(row=>({row})),...(d.returns||[]).map(observation=>({observation}))];
  const perPage=15,pages=Math.ceil(entries.length/perPage);
  for(let n=0;n<pages;n++){
   const batch=entries.slice(n*perPage,(n+1)*perPage),last=n===pages-1;
-  const height=201+batch.length*33+(last?119+(pieceSummary(d)?44:0)+(d.credit?22:0):0)+35;
+  const rowHeight=entry=>entry.row?.manual?47:33;
+  const height=201+sum(batch,rowHeight)+(last?119+(pieceSummary(d)?44:0)+(d.credit?22:0):0)+35;
   newPage(height);
   rect(0,0,W,63,ink);rect(L,16,32,32,teal);
   text('J',L+9,18,21,{color:gold,bold:true});
@@ -78,7 +82,8 @@ function drawShareBill(d,canvas){
    const rate=row.price;
    text(rate==null?'Sin dato':kg(rate)+(row.piece?'/ave':'/kg'),positions[1],y+7,10,{right:true});
    text(kg(row.subtotal/100),positions[2],y+7,10,{right:true,bold:true});
-   y+=33;hr(y-2);
+   if(row.manual)text(manualWeightText(row.baseWeight,row.weight,row.adjustment),L+5,y+29,8,{color:muted,max:R-L-10});
+   y+=rowHeight({row});hr(y-2);
   }
   if(last){
    y+=10;

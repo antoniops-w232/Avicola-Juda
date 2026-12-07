@@ -72,10 +72,12 @@ async function billFile(d,includeWeights=false,compact=false){
    };
    room(80);weightHead();
    for(const l of d.lines){
-    if(room(34))weightHead();
+    const rowHeight=l.manual?47:34;
+    if(room(rowHeight))weightHead();
     text(short(l.date),L+7,y+5,9);text(ticketRef(l)+' · '+hm(l.time),L+7,y+18,8,{color:muted,max:142});
     weightValues(l).forEach((v,i)=>text(v,positions[i],y+10,9,{right:true,bold:i===4}));
-    y+=34;hr(y);
+    if(l.manual)text(manualWeightText(l.net,l.live,l.merma),L+7,y+31,8,{color:muted});
+    y+=rowHeight;hr(y);
    }
    room(40);y+=5;text(layout.note+' '+d.qty+' gallinas.',L,y,9,{color:muted});
    if(missingMerma(d))text('Falta la merma en algún pesaje del reporte.',L,y+15,9,{color:muted});
